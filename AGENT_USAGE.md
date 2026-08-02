@@ -35,16 +35,62 @@ Si `ping` sigue fallando después de levantar el túnel, el Editor de AGS no est
 abierto en la Windows (el plugin solo corre mientras el Editor está abierto) —
 avisarle al usuario, no asumir que se puede abrir el Editor de forma remota.
 
-## 1. Protocolo
+## 1. Protocolo: API REST (recomendado)
+
+Todo cuelga de `/api/`. El status HTTP es la señal principal (200 OK, 201
+creado, 400 args inválidos, 404 no existe, 405 verbo no permitido, 409 ya
+existe, 500 error interno) y el body trae el recurso directo, o
+`{"error": "..."}` si algo falló.
+
+```bash
+curl -sS http://localhost:48765/api/rooms
+curl -sS -X PUT http://localhost:48765/api/rooms/7/objects/1 -d '{"x":-200}'
+```
+
+| Recurso | Endpoints |
+|---|---|
+| Estado | `GET /api/ping` |
+| Rooms | `GET/POST /api/rooms` · `GET /api/rooms/{n}` |
+| | `POST /api/rooms/{n}/export-assets` |
+| Objetos/hotspots/regiones | `GET /api/rooms/{n}/{objects\|hotspots\|regions}` |
+| | `GET/PUT /api/rooms/{n}/{objects\|hotspots\|regions}/{id}` |
+| Personajes | `GET/POST /api/characters` · `GET/PUT/DELETE /api/characters/{idOrScriptName}` |
+| Sprites | `GET/POST /api/sprites` · `GET/PUT/DELETE /api/sprites/{n}` |
+| Scripts | `GET/POST /api/scripts` · `PUT/DELETE /api/scripts/{name}` (PUT = reordenar) |
+| Views | `PUT /api/views/{id}/loops/{loopId}/frames` |
+| Juego | `POST /api/game/save` |
+| Escape hatch | `POST /api/generic/{get\|set\|call}` (reflection, ver §7) |
+
+Notas de uso:
+
+- **No hay `load_room`**: las rutas que necesitan la room la cargan solas, así
+  el cliente no arrastra estado. `GET /api/rooms/7/objects` funciona sin
+  importar qué room tenía abierta el Editor.
+- Los personajes se identifican por ID numérico **o** por `scriptName` en el
+  mismo lugar del path (`/api/characters/0` y `/api/characters/cTosti` son
+  equivalentes).
+- **Un POST sin body devuelve 411** (`Length Required`): lo rechaza
+  `HttpListener` antes de llegar al plugin. Para endpoints de acción que no
+  llevan body (`export-assets`, `game/save`) hay que mandar `-d '{}'` o
+  `-H "Content-Length: 0"`.
+- `GET` de frames de view **no existe** (405): `CommandHandler` no tiene una
+  acción de lectura para eso, y devolver una lista vacía sería mentir.
+
+## 1.1 Protocolo RPC viejo (deprecated, sigue funcionando)
 
 POST a `http://localhost:48765/`, body JSON `{"action": "...", "args": {...}}`.
 Respuesta `{"ok": true, "result": ...}` o `{"ok": false, "error": "..."}`.
-`args` se omite si la acción no necesita ninguno.
+Siempre 200/400, sin importar el tipo de error.
 
 ```bash
 curl -sS -X POST http://localhost:48765/ -H "Content-Type: application/json" \
   -d '{"action":"ping"}'
 ```
+
+Se mantiene para no romper a los consumidores existentes (la página del
+afinador y scripts previos). **Para código nuevo, usar la API REST de arriba**
+— la tabla de acciones de §3 sigue siendo la referencia de qué argumentos
+acepta cada operación, porque REST termina llamando a las mismas acciones.
 
 ## 2. Antes de escribir: leer, no asumir
 
