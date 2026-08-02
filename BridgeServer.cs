@@ -121,7 +121,7 @@ namespace ClaudeBridge
             AuthResult auth = Authenticate(context);
             if (!auth.Allowed)
             {
-                RejectUnauthorized(context);
+                RejectUnauthorized(context, auth.Reason);
                 return;
             }
 
@@ -178,7 +178,7 @@ namespace ClaudeBridge
             AuthResult auth = Authenticate(context);
             if (!auth.Allowed)
             {
-                RejectUnauthorized(context);
+                RejectUnauthorized(context, auth.Reason);
                 return;
             }
 
@@ -223,9 +223,10 @@ namespace ClaudeBridge
 
         private void HandleGet(HttpListenerContext context)
         {
-            if (!IsAuthorized(context))
+            AuthResult auth = Authenticate(context);
+            if (!auth.Allowed)
             {
-                RejectUnauthorized(context);
+                RejectUnauthorized(context, auth.Reason);
                 return;
             }
 
@@ -318,15 +319,17 @@ namespace ClaudeBridge
             return new AuthResult { Allowed = key != null, Key = key };
         }
 
-        private bool IsAuthorized(HttpListenerContext context)
-        {
-            return Authenticate(context).Allowed;
-        }
-
-        private void RejectUnauthorized(HttpListenerContext context)
+        // reason permite distinguir "no hay ninguna clave creada, el bridge
+        // esta cerrado" (con las instrucciones para destrabarlo) de "mandaste
+        // una clave que no sirve" - los dos son 401, pero se arreglan distinto.
+        private void RejectUnauthorized(HttpListenerContext context, string reason = null)
         {
             byte[] buffer = Encoding.UTF8.GetBytes(
-                _json.Serialize(new Dictionary<string, object> { { "ok", false }, { "error", "Token invalido o faltante." } }));
+                _json.Serialize(new Dictionary<string, object>
+                {
+                    { "ok", false },
+                    { "error", string.IsNullOrEmpty(reason) ? "Token invalido o faltante." : reason }
+                }));
             context.Response.StatusCode = 401;
             context.Response.ContentType = "application/json";
             context.Response.ContentLength64 = buffer.Length;
