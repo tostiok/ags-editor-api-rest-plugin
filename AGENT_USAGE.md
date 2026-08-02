@@ -35,6 +35,27 @@ Si `ping` sigue fallando después de levantar el túnel, el Editor de AGS no est
 abierto en la Windows (el plugin solo corre mientras el Editor está abierto) —
 avisarle al usuario, no asumir que se puede abrir el Editor de forma remota.
 
+## 0.1 Claves de acceso (si están activadas)
+
+El panel **ClaudeBridge** en el árbol del proyecto del Editor permite crear
+varias claves, cada una con permiso `read` o `write`, y activar *"Requerir
+clave para conectarse"*. Si está activado, todo request necesita la clave:
+
+```bash
+curl -sS -H "Authorization: Bearer <clave>" http://localhost:48765/api/rooms
+# Los GET de imágenes/página no pueden mandar headers: usar ?token=<clave>
+```
+
+- `read` → solo `GET` en la API REST. Cualquier otro verbo da **403** (no 401:
+  la clave es válida, falta permiso).
+- `write` → todo.
+- Sin clave o con clave inválida → **401**.
+- Si *"Requerir clave"* está desactivado, no hace falta nada (comportamiento
+  histórico).
+
+`fine` (permisos por recurso) está reservado pero **no implementado**: una clave
+con ese scope en el config se trata como `read`.
+
 ## 1. Protocolo: API REST (recomendado)
 
 Todo cuelga de `/api/`. El status HTTP es la señal principal (200 OK, 201

@@ -118,7 +118,8 @@ namespace ClaudeBridge
             string responseBody;
             int statusCode = 200;
 
-            if (!IsAuthorized(context))
+            AuthResult auth = Authenticate(context);
+            if (!auth.Allowed)
             {
                 RejectUnauthorized(context);
                 return;
@@ -141,6 +142,12 @@ namespace ClaudeBridge
                 string action = actionObj as string;
                 if (string.IsNullOrEmpty(action))
                     throw new InvalidOperationException("Falta 'action' en el request.");
+
+                if (!auth.CanWrite && IsWriteAction(action))
+                {
+                    RejectForbidden(context, "La accion '" + action + "' modifica el proyecto.");
+                    return;
+                }
 
                 object argsObj = null;
                 request.TryGetValue("args", out argsObj);
@@ -168,9 +175,18 @@ namespace ClaudeBridge
         // directamente en el body (o {"error": "..."} si algo fallo).
         private void HandleRest(HttpListenerContext context)
         {
-            if (!IsAuthorized(context))
+            AuthResult auth = Authenticate(context);
+            if (!auth.Allowed)
             {
                 RejectUnauthorized(context);
+                return;
+            }
+
+            // En REST el verbo ya dice si el request muta algo, no hace falta
+            // mirar la ruta: GET lee, todo lo demas escribe.
+            if (!auth.CanWrite && !string.Equals(context.Request.HttpMethod, "GET", StringComparison.OrdinalIgnoreCase))
+            {
+                RejectForbidden(context, context.Request.HttpMethod + " modifica el proyecto.");
                 return;
             }
 
@@ -262,17 +278,39 @@ namespace ClaudeBridge
         // para el protocolo JSON) o por query string ("?token=X", para poder
         // abrir la pagina del afinador pegando la URL en el navegador; su JS
         // reenvia ese mismo token como header en sus propios fetch).
-        private bool IsAuthorized(HttpListenerContext context)
+        // Resultado de autenticar un request. Key en null con Allowed=true
+        // significa "no hace falta token" (RequireToken apagado): en ese caso
+        // se permite todo, igual que antes de existir las claves.
+        private class AuthResult
+        {
+            public bool Allowed;
+            public ApiKey Key;
+
+            public bool CanWrite { get { return Key == null || Key.CanWrite; } }
+        }
+
+        private AuthResult Authenticate(HttpListenerContext context)
         {
             if (!_tokenStore.RequireToken)
-                return true;
+                return new AuthResult { Allowed = true, Key = null };
 
+            string candidate = null;
             string header = context.Request.Headers["Authorization"];
             if (!string.IsNullOrEmpty(header) && header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
-                return _tokenStore.Matches(header.Substring("Bearer ".Length).Trim());
+                candidate = header.Substring("Bearer ".Length).Trim();
+            else
+                // Los GET de imagenes/pagina se piden desde <img src>/<script>,
+                // donde no se pueden mandar headers - por eso tambien se acepta
+                // el token en la query string.
+                candidate = context.Request.QueryString["token"];
 
-            string queryToken = context.Request.QueryString["token"];
-            return _tokenStore.Matches(queryToken);
+            ApiKey key = _tokenStore.Match(candidate);
+            return new AuthResult { Allowed = key != null, Key = key };
+        }
+
+        private bool IsAuthorized(HttpListenerContext context)
+        {
+            return Authenticate(context).Allowed;
         }
 
         private void RejectUnauthorized(HttpListenerContext context)
@@ -284,6 +322,46 @@ namespace ClaudeBridge
             context.Response.ContentLength64 = buffer.Length;
             context.Response.OutputStream.Write(buffer, 0, buffer.Length);
             context.Response.OutputStream.Close();
+        }
+
+        // 403, no 401: la clave es valida, lo que falta es permiso. Mezclarlos
+        // haria que un cliente reintente pidiendo credenciales cuando el
+        // problema es otro.
+        private void RejectForbidden(HttpListenerContext context, string detail)
+        {
+            byte[] buffer = Encoding.UTF8.GetBytes(
+                _json.Serialize(new Dictionary<string, object>
+                {
+                    { "ok", false },
+                    { "error", "La clave usada es de solo lectura. " + detail }
+                }));
+            context.Response.StatusCode = 403;
+            context.Response.ContentType = "application/json";
+            context.Response.ContentLength64 = buffer.Length;
+            context.Response.OutputStream.Write(buffer, 0, buffer.Length);
+            context.Response.OutputStream.Close();
+        }
+
+        // Clasificacion de las acciones del RPC viejo. En REST alcanza con el
+        // verbo (GET = lectura), pero el RPC mete todo en un POST, asi que hay
+        // que mirar el nombre. Default: si una accion no esta listada aca se
+        // trata como escritura - una accion nueva sin clasificar deberia fallar
+        // del lado restrictivo, no quedar abierta por olvido.
+        private static readonly HashSet<string> ReadOnlyActions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "ping",
+            "list_characters", "list_sprites", "get_sprite_info",
+            "list_scripts", "list_rooms", "get_room_details",
+            // load_room cambia que room tiene abierta el Editor, pero no
+            // modifica el juego - y es necesaria para poder leer una room
+            // puntual, asi que cuenta como lectura.
+            "load_room",
+            "generic_get"
+        };
+
+        private static bool IsWriteAction(string action)
+        {
+            return !ReadOnlyActions.Contains(action ?? "");
         }
 
         private static void WriteResponse(HttpListenerContext context, int statusCode, string contentType, byte[] body)
