@@ -14,21 +14,153 @@ namespace ClaudeBridge
 <meta charset='utf-8'>
 <title>Afinador de capas - tosti-aventura</title>
 <style>
+  :root {
+    --bg: #191a1c;
+    --panel: #212226;
+    --card: #26272c;
+    --card-hover: #2c2d33;
+    --border: #34353b;
+    --border-soft: #2a2b30;
+    --text: #e4e4e7;
+    --text-dim: #98989f;
+    --text-faint: #6b6c72;
+    --accent: #5b9dff;
+    --accent-dim: rgba(91,157,255,0.12);
+    --accent-border: rgba(91,157,255,0.45);
+    --ok: #6bcf8a;
+    --err: #ff8080;
+    --radius: 10px;
+    --radius-sm: 6px;
+  }
   * { box-sizing: border-box; }
-  body { font-family: sans-serif; background:#1e1e1e; color:#ddd; margin:0; display:flex; height:100vh; }
-  h3 { margin: 12px 0 4px 0; font-size: 13px; color:#8ab4f8; text-transform: uppercase; }
-  #sidebar { width:320px; padding:12px; overflow-y:auto; background:#252526; flex-shrink:0; }
-  #main { flex:1; display:flex; flex-direction:column; align-items:center; padding:12px; overflow:auto; }
-  canvas { background:#000; border:1px solid #444; cursor:grab; }
-  input[type=number] { width:70px; background:#333; color:#ddd; border:1px solid #555; }
-  input[type=range] { width:100%; }
-  .layer { border:1px solid #444; padding:6px; margin-bottom:6px; border-radius:4px; }
-  .layer.selected { border-color:#4ea1ff; background:#2d3f52; }
-  label { display:inline-block; font-size:11px; color:#aaa; margin:4px 6px 0 0; }
-  button { cursor:pointer; margin-top:6px; }
-  #status { font-size:12px; min-height:16px; margin:6px 0; }
-  #camInfo { font-size:11px; color:#888; }
-  .hint { font-size:11px; color:#888; line-height:1.4; }
+  body {
+    font-family: -apple-system, 'Segoe UI', Roboto, sans-serif;
+    font-size: 13px;
+    background: var(--bg);
+    color: var(--text);
+    margin: 0;
+    display: flex;
+    height: 100vh;
+  }
+  h3 {
+    margin: 0 0 10px 0;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-dim);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+  }
+  section {
+    background: var(--panel);
+    border: 1px solid var(--border-soft);
+    border-radius: var(--radius);
+    padding: 14px;
+    margin-bottom: 12px;
+  }
+  #sidebar {
+    width: 340px;
+    padding: 14px;
+    overflow-y: auto;
+    background: var(--bg);
+    flex-shrink: 0;
+    border-right: 1px solid var(--border-soft);
+  }
+  #main {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 20px;
+    overflow: auto;
+    background: var(--bg);
+  }
+  canvas {
+    background: #000;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    cursor: grab;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.35);
+  }
+  input[type=number], input[type=text] {
+    width: 100%;
+    background: #1c1d20;
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 6px 8px;
+    font-size: 12px;
+    transition: border-color 0.15s;
+  }
+  input[type=number]:focus, input[type=text]:focus {
+    outline: none;
+    border-color: var(--accent-border);
+  }
+  input[type=range] {
+    width: 100%;
+    accent-color: var(--accent);
+    margin: 4px 0;
+  }
+  button {
+    cursor: pointer;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text);
+    background: #303136;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 7px 12px;
+    min-height: 32px;
+    transition: background 0.12s, transform 0.05s;
+  }
+  button:hover { background: #3a3b42; }
+  button:active { transform: scale(0.97); }
+  button.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #0b1220;
+    font-weight: 600;
+  }
+  button.primary:hover { background: #71adff; }
+  .mode-btn.active { background: var(--accent-dim); border-color: var(--accent-border); color: var(--accent); }
+  .field { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 0; }
+  .field span { font-size: 10.5px; color: var(--text-faint); text-transform: uppercase; letter-spacing: 0.04em; }
+  .row { display: flex; gap: 8px; align-items: flex-end; }
+  .row + .row { margin-top: 8px; }
+  .btn-row { display: flex; gap: 8px; margin-top: 10px; }
+  .btn-row button { flex: 1; }
+  #status { font-size: 11.5px; min-height: 16px; margin-top: 8px; }
+  #camInfo { font-size: 11px; color: var(--text-faint); font-variant-numeric: tabular-nums; margin-top: 8px; }
+  .hint {
+    font-size: 11.5px;
+    color: var(--text-dim);
+    line-height: 1.55;
+    padding: 12px 14px;
+    background: var(--accent-dim);
+    border: 1px solid var(--accent-border);
+    border-radius: var(--radius);
+    margin-bottom: 12px;
+  }
+  .layer {
+    border: 1px solid var(--border-soft);
+    background: var(--card);
+    padding: 10px;
+    margin-bottom: 8px;
+    border-radius: var(--radius);
+    transition: background 0.12s, border-color 0.12s;
+  }
+  .layer:hover { background: var(--card-hover); }
+  .layer.selected { border-color: var(--accent-border); background: var(--accent-dim); }
+  .layer-title {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    cursor: pointer;
+    font-weight: 600;
+    margin-bottom: 8px;
+  }
+  .layer-title small { font-weight: 400; color: var(--text-faint); }
+  .layer-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .layer-fields .field.full { grid-column: 1 / -1; }
 </style>
 </head>
 <body>
@@ -39,20 +171,52 @@ namespace ClaudeBridge
     click para reencuadrar la sala entera. El rectangulo punteado es la
     ventana de camara simulada (sliders de abajo) - PxPos/PyPos se escriben a
     mano y no pisan nada hasta que aplicas un cambio de capa.</div>
-    <h3>Sala</h3>
-    <input id='roomNumberInput' type='number' placeholder='numero (vacio = actual)'>
-    <button id='loadRoomBtn'>Cargar</button>
-    <div id='status'></div>
-    <button id='undoBtn' title='Ctrl+Z'>Deshacer</button>
-    <button id='redoBtn' title='Ctrl+Shift+Z'>Rehacer</button>
-    <h3>Camara virtual</h3>
-    <label>Ancho <input id='camWInput' type='number' value='1920'></label>
-    <label>Alto <input id='camHInput' type='number' value='1080'></label>
-    <label>Camera X</label>
-    <input id='camXRange' type='range' min='0' max='0' value='0'>
-    <label>Camera Y</label>
-    <input id='camYRange' type='range' min='0' max='0' value='0'>
-    <div id='camInfo'></div>
+
+    <section>
+      <h3>Sala</h3>
+      <div class='row'>
+        <label class='field'><span>Numero</span><input id='roomNumberInput' type='number' placeholder='actual'></label>
+        <button class='primary' id='loadRoomBtn' style='flex:0 0 auto;'>Cargar</button>
+      </div>
+      <div id='status'></div>
+      <div class='btn-row'>
+        <button id='undoBtn' title='Ctrl+Z'>&#8630; Deshacer</button>
+        <button id='redoBtn' title='Ctrl+Shift+Z'>&#8631; Rehacer</button>
+      </div>
+    </section>
+
+    <section>
+      <h3>Camara virtual</h3>
+      <div class='btn-row' style='margin-bottom:12px;'>
+        <button id='modeRoomBtn' class='mode-btn active'>Sala completa</button>
+        <button id='modeCameraBtn' class='mode-btn'>Vista de camara</button>
+      </div>
+      <div class='row'>
+        <label class='field'><span>Ancho</span><input id='camWInput' type='number' value='1920'></label>
+        <label class='field'><span>Alto</span><input id='camHInput' type='number' value='1080'></label>
+        <label class='field'><span>Zoom (CL_Zoom)</span><input id='camZoomInput' type='number' step='0.05' value='1'></label>
+      </div>
+
+      <div class='row' style='margin-top:12px;'>
+        <span style='font-size:10.5px; color:var(--text-faint); text-transform:uppercase; letter-spacing:.04em;'>Camera X</span>
+      </div>
+      <input id='camXRange' type='range' min='0' max='0' value='0'>
+      <div class='row'>
+        <label class='field'><span>Min</span><input id='camXMinInput' type='number' value='0'></label>
+        <label class='field'><span>Max</span><input id='camXMaxInput' type='number' value='0'></label>
+      </div>
+
+      <div class='row' style='margin-top:12px;'>
+        <span style='font-size:10.5px; color:var(--text-faint); text-transform:uppercase; letter-spacing:.04em;'>Camera Y</span>
+      </div>
+      <input id='camYRange' type='range' min='0' max='0' value='0'>
+      <div class='row'>
+        <label class='field'><span>Min</span><input id='camYMinInput' type='number' value='0'></label>
+        <label class='field'><span>Max</span><input id='camYMaxInput' type='number' value='0'></label>
+      </div>
+      <div id='camInfo'></div>
+    </section>
+
     <h3>Capas / objetos</h3>
     <div id='layerList'></div>
   </div>
@@ -60,6 +224,13 @@ namespace ClaudeBridge
     <canvas id='canvas' width='960' height='540'></canvas>
   </div>
 <script>
+  // Resolucion nativa del juego (1920x1080 TrueColor, ver memoria del
+  // proyecto) - CL_Zoom hace Camera.SetSize(Screen.Width/zoom,
+  // Screen.Height/zoom), asi que un dolly/zoom de camara es simplemente un
+  // Ancho/Alto de camara distinto. AGS no expone la resolucion nativa por
+  // API de Editor, por eso queda hardcodeada ac.
+  var NATIVE_CAM_W = 1920, NATIVE_CAM_H = 1080;
+
   var state = {
     roomNumber: null,
     roomW: 0, roomH: 0,
@@ -68,7 +239,11 @@ namespace ClaudeBridge
     objects: [],
     selectedId: null,
     bgImage: null,
-    view: { panX: 0, panY: 0, zoom: 1 }
+    view: { panX: 0, panY: 0, zoom: 1 },
+    previewMode: 'room' // 'room' = sala completa (fitView + pan/zoom libre);
+                         // 'camera' = exactamente lo que verias en el juego
+                         // (zoom/pan fijados a la ventana de camara, se
+                         // recalcula en cada render siguiendo camX/camY)
   };
   var dragging = null;
   var undoHistory = [];
@@ -136,6 +311,11 @@ namespace ClaudeBridge
   }
 
   function render() {
+    if (state.previewMode === 'camera') {
+      state.view.zoom = canvas.width / state.camW;
+      state.view.panX = state.camX;
+      state.view.panY = state.camY;
+    }
     var zoom = state.view.zoom;
     ctx.fillStyle = '#000';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -155,12 +335,16 @@ namespace ClaudeBridge
         ctx.strokeRect(drawX, drawY, w * zoom, h * zoom);
       }
     });
-    // Ventana de camara simulada (lo que el juego mostraria ahora mismo).
-    ctx.strokeStyle = '#ffcc00';
-    ctx.setLineDash([6, 4]);
-    ctx.lineWidth = 2;
-    ctx.strokeRect(toCanvasX(state.camX), toCanvasY(state.camY), state.camW * zoom, state.camH * zoom);
-    ctx.setLineDash([]);
+    // Ventana de camara simulada (lo que el juego mostraria ahora mismo) -
+    // solo tiene sentido marcarla en modo sala completa: en modo vista de
+    // camara el canvas ENTERO ya es esa ventana.
+    if (state.previewMode === 'room') {
+      ctx.strokeStyle = '#ffcc00';
+      ctx.setLineDash([6, 4]);
+      ctx.lineWidth = 2;
+      ctx.strokeRect(toCanvasX(state.camX), toCanvasY(state.camY), state.camW * zoom, state.camH * zoom);
+      ctx.setLineDash([]);
+    }
 
     var maxCamX = Math.max(0, state.roomW - state.camW);
     var maxCamY = Math.max(0, state.roomH - state.camH);
@@ -178,8 +362,8 @@ namespace ClaudeBridge
       div.className = 'layer' + (o.id === state.selectedId ? ' selected' : '');
 
       var title = document.createElement('div');
-      title.innerHTML = `<strong>${o.name || ('obj ' + o.id)}</strong> (id ${o.id})`;
-      title.style.cursor = 'pointer';
+      title.className = 'layer-title';
+      title.innerHTML = `<span>${o.name || ('obj ' + o.id)}</span><small>id ${o.id}</small>`;
       title.addEventListener('click', function () {
         state.selectedId = o.id;
         renderLayerList();
@@ -187,9 +371,15 @@ namespace ClaudeBridge
       });
       div.appendChild(title);
 
-      function addField(labelText, field) {
+      var fields = document.createElement('div');
+      fields.className = 'layer-fields';
+      div.appendChild(fields);
+
+      function addField(labelText, field, full) {
         var label = document.createElement('label');
-        label.textContent = labelText;
+        label.className = 'field' + (full ? ' full' : '');
+        var span = document.createElement('span');
+        span.textContent = labelText;
         var input = document.createElement('input');
         input.type = 'number';
         input.value = o[field];
@@ -197,8 +387,10 @@ namespace ClaudeBridge
           o[field] = parseInt(input.value, 10) || 0;
           render();
         });
+        label.appendChild(span);
         label.appendChild(input);
-        div.appendChild(label);
+        fields.appendChild(label);
+        return input;
       }
       addField('X', 'x');
       addField('Y', 'y');
@@ -210,23 +402,15 @@ namespace ClaudeBridge
       // valor efectivo (=Y) como sugerencia, pero solo se manda al aplicar si
       // el usuario lo toca a mano (para no pisar un objeto que hoy sigue su Y
       // automaticamente y convertirlo en overridden sin querer).
-      var baselineLabel = document.createElement('label');
-      baselineLabel.textContent = 'Baseline';
-      var baselineInput = document.createElement('input');
-      baselineInput.type = 'number';
-      baselineInput.value = o.baseline;
+      var baselineInput = addField('Baseline', 'baseline', true);
       baselineInput.title = o.baselineOverridden ? 'Override manual' : 'Sigue la Y del objeto (default de AGS)';
-      baselineInput.addEventListener('input', function () {
-        o.baseline = parseInt(baselineInput.value, 10) || 0;
-        o.baselineTouched = true;
-        render();
-      });
-      baselineLabel.appendChild(baselineInput);
-      div.appendChild(baselineLabel);
+      baselineInput.addEventListener('input', function () { o.baselineTouched = true; });
 
       var before = snapshotOf(o);
       var applyBtn = document.createElement('button');
       applyBtn.textContent = 'Aplicar';
+      applyBtn.style.width = '100%';
+      applyBtn.style.marginTop = '10px';
       applyBtn.addEventListener('click', function () { applyObject(o, before); });
       div.appendChild(applyBtn);
 
@@ -345,9 +529,13 @@ namespace ClaudeBridge
         var maxCamX = Math.max(0, state.roomW - state.camW);
         var maxCamY = Math.max(0, state.roomH - state.camH);
         var camXRange = document.getElementById('camXRange');
-        camXRange.max = maxCamX; camXRange.value = 0;
+        camXRange.min = 0; camXRange.max = maxCamX; camXRange.value = 0;
+        document.getElementById('camXMinInput').value = 0;
+        document.getElementById('camXMaxInput').value = maxCamX;
         var camYRange = document.getElementById('camYRange');
-        camYRange.max = maxCamY; camYRange.value = 0;
+        camYRange.min = 0; camYRange.max = maxCamY; camYRange.value = 0;
+        document.getElementById('camYMinInput').value = 0;
+        document.getElementById('camYMaxInput').value = maxCamY;
         state.camX = 0; state.camY = 0;
         fitView();
         renderLayerList();
@@ -493,17 +681,86 @@ namespace ClaudeBridge
     state.camY = parseInt(ev.target.value, 10);
     render();
   });
+  function updateCamRangeMax() {
+    var maxCamX = Math.max(0, state.roomW - state.camW);
+    document.getElementById('camXRange').max = maxCamX;
+    document.getElementById('camXMaxInput').value = maxCamX;
+    var maxCamY = Math.max(0, state.roomH - state.camH);
+    document.getElementById('camYRange').max = maxCamY;
+    document.getElementById('camYMaxInput').value = maxCamY;
+  }
+
   document.getElementById('camWInput').addEventListener('change', function (ev) {
     state.camW = parseInt(ev.target.value, 10) || state.camW;
-    document.getElementById('camXRange').max = Math.max(0, state.roomW - state.camW);
+    document.getElementById('camZoomInput').value = (NATIVE_CAM_W / state.camW).toFixed(2);
+    updateCamRangeMax();
     render();
   });
   document.getElementById('camHInput').addEventListener('change', function (ev) {
     state.camH = parseInt(ev.target.value, 10) || state.camH;
-    document.getElementById('camYRange').max = Math.max(0, state.roomH - state.camH);
+    document.getElementById('camZoomInput').value = (NATIVE_CAM_H / state.camH).toFixed(2);
+    updateCamRangeMax();
+    render();
+  });
+  // Shortcut de CL_Zoom: Camera.SetSize(Screen.Width/zoom, Screen.Height/zoom).
+  document.getElementById('camZoomInput').addEventListener('input', function (ev) {
+    var zoom = parseFloat(ev.target.value) || 1;
+    state.camW = Math.round(NATIVE_CAM_W / zoom);
+    state.camH = Math.round(NATIVE_CAM_H / zoom);
+    document.getElementById('camWInput').value = state.camW;
+    document.getElementById('camHInput').value = state.camH;
+    updateCamRangeMax();
+    render();
+  });
+
+  // Min/max manuales del recorrido de camara - independientes del rango
+  // teorico (0..roomW-camW): utiles cuando el recorrido real en el juego es
+  // mas angosto (deadzone/lookahead u otro limite que el afinador no conoce).
+  function clampRangeValue(rangeEl) {
+    var v = parseInt(rangeEl.value, 10);
+    var min = parseInt(rangeEl.min, 10), max = parseInt(rangeEl.max, 10);
+    if (v < min) rangeEl.value = min;
+    if (v > max) rangeEl.value = max;
+  }
+  document.getElementById('camXMinInput').addEventListener('change', function (ev) {
+    var camXRange = document.getElementById('camXRange');
+    camXRange.min = parseInt(ev.target.value, 10) || 0;
+    clampRangeValue(camXRange);
+    state.camX = parseInt(camXRange.value, 10);
+    render();
+  });
+  document.getElementById('camXMaxInput').addEventListener('change', function (ev) {
+    var camXRange = document.getElementById('camXRange');
+    camXRange.max = parseInt(ev.target.value, 10) || 0;
+    clampRangeValue(camXRange);
+    state.camX = parseInt(camXRange.value, 10);
+    render();
+  });
+  document.getElementById('camYMinInput').addEventListener('change', function (ev) {
+    var camYRange = document.getElementById('camYRange');
+    camYRange.min = parseInt(ev.target.value, 10) || 0;
+    clampRangeValue(camYRange);
+    state.camY = parseInt(camYRange.value, 10);
+    render();
+  });
+  document.getElementById('camYMaxInput').addEventListener('change', function (ev) {
+    var camYRange = document.getElementById('camYRange');
+    camYRange.max = parseInt(ev.target.value, 10) || 0;
+    clampRangeValue(camYRange);
+    state.camY = parseInt(camYRange.value, 10);
     render();
   });
   document.getElementById('loadRoomBtn').addEventListener('click', loadRoom);
+
+  function setPreviewMode(mode) {
+    state.previewMode = mode;
+    document.getElementById('modeRoomBtn').classList.toggle('active', mode === 'room');
+    document.getElementById('modeCameraBtn').classList.toggle('active', mode === 'camera');
+    if (mode === 'room') fitView();
+    render();
+  }
+  document.getElementById('modeRoomBtn').addEventListener('click', function () { setPreviewMode('room'); });
+  document.getElementById('modeCameraBtn').addEventListener('click', function () { setPreviewMode('camera'); });
 
   window.addEventListener('load', loadRoom);
 </script>
