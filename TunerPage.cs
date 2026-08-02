@@ -131,7 +131,6 @@ namespace ClaudeBridge
     border-radius: var(--radius-sm);
     cursor: grab;
   }
-  #navCanvas.dragging { cursor: grabbing; }
   .field { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 0; }
   .field span { font-size: 10.5px; color: var(--text-faint); text-transform: uppercase; letter-spacing: 0.04em; }
   .row { display: flex; gap: 8px; align-items: flex-end; }
@@ -498,16 +497,31 @@ namespace ClaudeBridge
       navDragging = 'move';
       navMoveTo(ev.clientX, ev.clientY);
     }
-    navCanvas.classList.add('dragging');
   });
   window.addEventListener('mousemove', function (ev) {
     if (!navDragging) return;
     if (navDragging === 'move') navMoveTo(ev.clientX, ev.clientY);
     else navResizeTo(navDragging, ev.clientX, ev.clientY);
   });
-  window.addEventListener('mouseup', function () {
-    navDragging = false;
-    navCanvas.classList.remove('dragging');
+  window.addEventListener('mouseup', function () { navDragging = false; });
+
+  // Cursor del navegador: resize sobre los bordes/esquinas del rectangulo de
+  // limites (celeste), grab/grabbing en el resto - un solo handler cubre
+  // tanto el hover (sin arrastrar) como el arrastre activo, mirando
+  // navDragging primero.
+  var NAV_CURSORS = {
+    left: 'ew-resize', right: 'ew-resize', top: 'ns-resize', bottom: 'ns-resize',
+    topleft: 'nwse-resize', bottomright: 'nwse-resize',
+    topright: 'nesw-resize', bottomleft: 'nesw-resize',
+    move: 'grabbing'
+  };
+  navCanvas.addEventListener('mousemove', function (ev) {
+    var mode = navDragging;
+    if (!mode) {
+      var p = navClientToLogical(ev.clientX, ev.clientY);
+      mode = navHitTestBounds(p.nx, p.ny);
+    }
+    navCanvas.style.cursor = NAV_CURSORS[mode] || '';
   });
 
   function renderLayerList() {
