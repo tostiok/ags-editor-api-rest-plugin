@@ -27,12 +27,40 @@ INSTANCES_MNT="$SSHFS_ROOT/C:/Users/lisan/AppData/Local/Temp/ClaudeBridge/instan
 
 ssh_cmd() { ssh "$SSH_HOST" "$@"; }
 
+CONFIG_MNT="$SSHFS_ROOT/C:/Users/lisan/AppData/Roaming/ClaudeBridge/config.json"
+
+# El bridge esta cerrado mientras no haya claves creadas, asi que este script
+# necesita una para poder hablarle (ping para descubrir instancias, save_game
+# antes de cerrar). Toma la primera del config - alcanza cualquiera, porque
+# ping es lectura; para save_game hace falta una con permiso write, y si la
+# primera no lo tiene se prefiere una que si.
+bridge_token() {
+    [ -f "$CONFIG_MNT" ] || return 0
+    python3 - "$CONFIG_MNT" <<'PY' 2>/dev/null || true
+import json, sys
+try:
+    keys = json.load(open(sys.argv[1])).get("keys", [])
+except Exception:
+    sys.exit(0)
+if not keys:
+    sys.exit(0)
+# Preferir una clave con permiso de escritura (save_game la necesita).
+for k in keys:
+    if k.get("scope") == "write":
+        print(k.get("token", "")); sys.exit(0)
+print(keys[0].get("token", ""))
+PY
+}
+
 # cmd.exe no agrupa con comillas simples (las pasa literales) - el body JSON
 # hay que mandarlo entre comillas dobles con las internas escapadas (\").
 bridge_post() {
     local port="$1" action="$2"
     local body="{\\\"action\\\":\\\"$action\\\"}"
-    ssh_cmd "curl -s -m 5 -X POST http://localhost:$port/ -d \"$body\""
+    local token auth=""
+    token="$(bridge_token)"
+    [ -n "$token" ] && auth="-H \"Authorization: Bearer $token\" "
+    ssh_cmd "curl -s -m 5 -X POST $auth http://localhost:$port/ -d \"$body\""
 }
 
 running_pids() {
@@ -54,7 +82,11 @@ snapshot_instances() {
         pid=$(grep -o '"pid":[0-9]*' "$f" | grep -o '[0-9]*')
         project=$(grep -o '"project":"[^"]*"' "$f" | sed 's/^[^:]*:"\(.*\)"$/\1/; s/\\\\/\\/g')
         [ -n "$port" ] || continue
-        bridge_post "$port" ping 2>/dev/null | grep -q '"ok":true' || continue
+        # Cualquier respuesta (incluido un 401 por bridge cerrado sin claves)
+        # prueba que la instancia esta viva; si el puerto esta muerto, curl no
+        # devuelve nada. Antes se exigia '"ok":true', lo que hacia que un
+        # bridge cerrado se viera como instancia inexistente y no se reabriera.
+        [ -n "$(bridge_post "$port" ping 2>/dev/null)" ] || continue
         PORTS+=("$port"); PIDS+=("$pid"); PROJECTS+=("$project")
     done
 }

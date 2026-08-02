@@ -285,14 +285,24 @@ namespace ClaudeBridge
         {
             public bool Allowed;
             public ApiKey Key;
+            public string Reason;
 
-            public bool CanWrite { get { return Key == null || Key.CanWrite; } }
+            public bool CanWrite { get { return Key != null && Key.CanWrite; } }
         }
 
+        // Sin claves creadas el bridge no responde nada: es la unica forma de
+        // que quede abierto por accidente. Se destraba creando una clave desde
+        // el panel ClaudeBridge del Editor (no via HTTP, asi que no hay
+        // bootstrap circular).
         private AuthResult Authenticate(HttpListenerContext context)
         {
-            if (!_tokenStore.RequireToken)
-                return new AuthResult { Allowed = true, Key = null };
+            if (!_tokenStore.HasKeys)
+                return new AuthResult
+                {
+                    Allowed = false,
+                    Reason = "El bridge esta cerrado: no hay claves de acceso creadas. " +
+                             "Crea una en el panel ClaudeBridge del arbol del proyecto en el Editor."
+                };
 
             string candidate = null;
             string header = context.Request.Headers["Authorization"];

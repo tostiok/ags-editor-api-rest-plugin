@@ -36,15 +36,23 @@ namespace ClaudeBridge
     // en la misma Windows (a diferencia de InstanceRegistry, que es por puerto).
     //
     // Formato actual:
-    //   { "requireToken": bool, "keys": [ {id, name, token, scope, createdAt} ] }
+    //   { "keys": [ {id, name, token, scope, createdAt} ] }
     // El formato viejo de una sola clave ({ "token": "...", "requireToken": ... })
     // se migra solo al cargar - ver Load().
+    //
+    // El bridge esta CERRADO mientras no haya claves: sin ninguna clave creada
+    // no responde nada (401). Antes habia un flag "requireToken" que por
+    // default dejaba todo abierto, y era facil generar una clave y olvidarse de
+    // activarlo, quedando expuesto sin aviso. Ya no existe ese flag: la unica
+    // forma de abrir el bridge es crear una clave, y la unica de cerrarlo es
+    // borrarlas todas. Se puede hacer porque las claves se crean desde el panel
+    // del Editor (WinForms, en proceso), no via HTTP - no hay bootstrap
+    // circular.
     internal class TokenStore
     {
         private readonly string _filePath;
         private readonly object _lock = new object();
         private readonly List<ApiKey> _keys = new List<ApiKey>();
-        private bool _requireToken;
 
         public TokenStore()
         {
@@ -56,17 +64,10 @@ namespace ClaudeBridge
             Load();
         }
 
-        public bool RequireToken
+        // Sin claves el bridge no acepta ningun request.
+        public bool HasKeys
         {
-            get { lock (_lock) { return _requireToken; } }
-            set
-            {
-                lock (_lock)
-                {
-                    _requireToken = value;
-                    Save();
-                }
-            }
+            get { lock (_lock) { return _keys.Count > 0; } }
         }
 
         // Copia: el llamador (el panel del Editor) no deberia poder mutar la
@@ -162,9 +163,9 @@ namespace ClaudeBridge
                 string json = File.ReadAllText(_filePath);
                 var data = (Dictionary<string, object>)new JavaScriptSerializer().DeserializeObject(json);
 
-                object requireObj;
-                if (data.TryGetValue("requireToken", out requireObj) && requireObj is bool)
-                    _requireToken = (bool)requireObj;
+                // "requireToken" de configs viejas se ignora a proposito: ahora
+                // el bridge esta cerrado si no hay claves y abierto (con clave)
+                // si las hay, sin flag intermedio que se pueda olvidar.
 
                 object keysObj;
                 if (data.TryGetValue("keys", out keysObj))
@@ -226,7 +227,6 @@ namespace ClaudeBridge
         {
             var data = new Dictionary<string, object>
             {
-                { "requireToken", _requireToken },
                 { "keys", _keys.Select(k => new Dictionary<string, object>
                     {
                         { "id", k.Id },

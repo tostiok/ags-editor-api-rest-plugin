@@ -17,7 +17,7 @@ namespace ClaudeBridge
         private ListView _keysList;
         private TextBox _newKeyNameBox;
         private ComboBox _newKeyScopeBox;
-        private CheckBox _requireTokenBox;
+        private Label _stateLabel;
 
         public ClaudeBridgeSettingsPanel(TokenStore tokenStore, Func<int> getPort)
         {
@@ -118,20 +118,17 @@ namespace ClaudeBridge
             };
             createButton.Click += (s, e) => CreateKey();
 
-            _requireTokenBox = new CheckBox
+            _stateLabel = new Label
             {
-                Text = "Requerir clave para conectarse",
-                Location = new Point(16, 384),
-                AutoSize = true
+                AutoSize = true,
+                Location = new Point(16, 384)
             };
-            _requireTokenBox.CheckedChanged += (s, e) => { _tokenStore.RequireToken = _requireTokenBox.Checked; };
 
             Label hint = new Label
             {
                 Text =
-                    "Sin claves configuradas (o con el chequeo desactivado), cualquier proceso en\n" +
-                    "esta Windows puede hablarle al bridge por loopback. Genera una clave y activa\n" +
-                    "\"Requerir clave\" antes de tunelear el puerto para otro usuario.\n" +
+                    "El bridge esta CERRADO mientras no haya ninguna clave: no responde nada.\n" +
+                    "Crear una clave lo abre; borrarlas todas lo vuelve a cerrar.\n" +
                     "\n" +
                     "read  = solo lectura (GET en la API REST; list_*/get_*/ping en el protocolo viejo).\n" +
                     "write = lectura y modificacion del proyecto.",
@@ -150,7 +147,7 @@ namespace ClaudeBridge
             Controls.Add(_newKeyNameBox);
             Controls.Add(_newKeyScopeBox);
             Controls.Add(createButton);
-            Controls.Add(_requireTokenBox);
+            Controls.Add(_stateLabel);
             Controls.Add(hint);
         }
 
@@ -219,7 +216,10 @@ namespace ClaudeBridge
         private void RefreshFromStore()
         {
             _portLabel.Text = "Puerto activo: " + _getPort();
-            _requireTokenBox.Checked = _tokenStore.RequireToken;
+            _stateLabel.Text = _tokenStore.HasKeys
+                ? "Estado: ABIERTO - responde a quien presente una clave valida."
+                : "Estado: CERRADO - sin claves, no responde ningun request.";
+            _stateLabel.ForeColor = _tokenStore.HasKeys ? Color.DarkGreen : Color.DimGray;
 
             _keysList.Items.Clear();
             foreach (ApiKey key in _tokenStore.Keys)
