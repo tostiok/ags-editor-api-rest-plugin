@@ -370,9 +370,22 @@ namespace ClaudeBridge
   }
 
   // Navegador tipo Photoshop: miniatura de la sala entera con la ventana de
-  // camara marcada, arrastrable para reposicionar la camara sin tocar los
-  // sliders. Siempre en resolucion logica fija (300 de ancho) reescalada al
-  // ancho real de la sala, la relacion de aspecto se ajusta sola.
+  // camara marcada (amarillo) y el rectangulo de limites de recorrido
+  // (celeste, min/max de los sliders). Arrastrar adentro del rectangulo de
+  // limites mueve la camara ahi; arrastrar uno de sus bordes/esquinas estira
+  // ese limite (min o max) en vez de mover la camara. Resolucion logica fija
+  // (300 de ancho) reescalada al ancho real de la sala.
+  function boundsRect() {
+    var camXRange = document.getElementById('camXRange');
+    var camYRange = document.getElementById('camYRange');
+    return {
+      minX: parseInt(camXRange.min, 10) || 0,
+      maxX: parseInt(camXRange.max, 10) || 0,
+      minY: parseInt(camYRange.min, 10) || 0,
+      maxY: parseInt(camYRange.max, 10) || 0
+    };
+  }
+
   function renderNav() {
     if (!state.roomW) return;
     var navW = 300;
@@ -387,6 +400,20 @@ namespace ClaudeBridge
     if (state.bgImage && state.bgImage.naturalWidth) {
       navCtx.drawImage(state.bgImage, 0, 0, navW, navH);
     }
+
+    var b = boundsRect();
+    var bx = b.minX * navScale, by = b.minY * navScale;
+    var bw = (b.maxX + state.camW - b.minX) * navScale;
+    var bh = (b.maxY + state.camH - b.minY) * navScale;
+    navCtx.strokeStyle = '#4ecdc4';
+    navCtx.lineWidth = 1.5;
+    navCtx.strokeRect(bx, by, bw, bh);
+    var hs = 6;
+    navCtx.fillStyle = '#4ecdc4';
+    [[bx, by + bh / 2], [bx + bw, by + bh / 2], [bx + bw / 2, by], [bx + bw / 2, by + bh]].forEach(function (pt) {
+      navCtx.fillRect(pt[0] - hs / 2, pt[1] - hs / 2, hs, hs);
+    });
+
     navCtx.fillStyle = 'rgba(255,204,0,0.15)';
     navCtx.fillRect(state.camX * navScale, state.camY * navScale, state.camW * navScale, state.camH * navScale);
     navCtx.strokeStyle = '#ffcc00';
@@ -394,42 +421,87 @@ namespace ClaudeBridge
     navCtx.strokeRect(state.camX * navScale, state.camY * navScale, state.camW * navScale, state.camH * navScale);
   }
 
-  // Convierte un punto del navegador (coordenadas de pantalla) en una
-  // posicion de camara centrada ahi, clampeada al min/max actual de los
-  // sliders (no siempre 0..roomW-camW: ver los campos Min/Max).
-  function navPointToCam(clientX, clientY) {
+  function navClientToLogical(clientX, clientY) {
     var rect = navCanvas.getBoundingClientRect();
-    var nx = (clientX - rect.left) * (navCanvas.width / rect.width);
-    var ny = (clientY - rect.top) * (navCanvas.height / rect.height);
-    var navScale = navCanvas.width / state.roomW;
-    var roomX = nx / navScale, roomY = ny / navScale;
-    var camXRange = document.getElementById('camXRange');
-    var camYRange = document.getElementById('camYRange');
-    var minX = parseInt(camXRange.min, 10) || 0, maxX = parseInt(camXRange.max, 10) || 0;
-    var minY = parseInt(camYRange.min, 10) || 0, maxY = parseInt(camYRange.max, 10) || 0;
     return {
-      camX: Math.min(maxX, Math.max(minX, Math.round(roomX - state.camW / 2))),
-      camY: Math.min(maxY, Math.max(minY, Math.round(roomY - state.camH / 2)))
+      nx: (clientX - rect.left) * (navCanvas.width / rect.width),
+      ny: (clientY - rect.top) * (navCanvas.height / rect.height)
     };
   }
 
+  function navClientToRoom(clientX, clientY) {
+    var p = navClientToLogical(clientX, clientY);
+    var navScale = navCanvas.width / state.roomW;
+    return { x: p.nx / navScale, y: p.ny / navScale };
+  }
+
+  // Detecta si el click cayo sobre un borde/esquina del rectangulo de
+  // limites (con tolerancia en px logicos) - las esquinas salen solas de la
+  // interseccion de dos bordes cercanos, sin dibujar manijas ahi.
+  function navHitTestBounds(nx, ny) {
+    var b = boundsRect();
+    var navScale = navCanvas.width / state.roomW;
+    var left = b.minX * navScale, right = (b.maxX + state.camW) * navScale;
+    var top = b.minY * navScale, bottom = (b.maxY + state.camH) * navScale;
+    var tol = 6;
+    var nearLeft = Math.abs(nx - left) <= tol && ny >= top - tol && ny <= bottom + tol;
+    var nearRight = Math.abs(nx - right) <= tol && ny >= top - tol && ny <= bottom + tol;
+    var nearTop = Math.abs(ny - top) <= tol && nx >= left - tol && nx <= right + tol;
+    var nearBottom = Math.abs(ny - bottom) <= tol && nx >= left - tol && nx <= right + tol;
+    if (nearLeft && nearTop) return 'topleft';
+    if (nearRight && nearTop) return 'topright';
+    if (nearLeft && nearBottom) return 'bottomleft';
+    if (nearRight && nearBottom) return 'bottomright';
+    if (nearLeft) return 'left';
+    if (nearRight) return 'right';
+    if (nearTop) return 'top';
+    if (nearBottom) return 'bottom';
+    return null;
+  }
+
   function navMoveTo(clientX, clientY) {
-    var p = navPointToCam(clientX, clientY);
-    state.camX = p.camX;
-    state.camY = p.camY;
+    var p = navClientToRoom(clientX, clientY);
+    var b = boundsRect();
+    state.camX = Math.min(b.maxX, Math.max(b.minX, Math.round(p.x - state.camW / 2)));
+    state.camY = Math.min(b.maxY, Math.max(b.minY, Math.round(p.y - state.camH / 2)));
     document.getElementById('camXRange').value = state.camX;
     document.getElementById('camYRange').value = state.camY;
     render();
   }
 
+  // Estira un borde/esquina del rectangulo de limites - left/top mueven
+  // min, right/bottom mueven max (restandole el ancho/alto de camara,
+  // porque el rectangulo dibujado va de min hasta max+camW/camH). Reusa los
+  // mismos listeners de los inputs Min/Max via 'change' para no duplicar el
+  // clamping y la actualizacion de los sliders.
+  function navResizeTo(edge, clientX, clientY) {
+    var p = navClientToRoom(clientX, clientY);
+    function setField(id, value) {
+      var el = document.getElementById(id);
+      el.value = Math.round(value);
+      el.dispatchEvent(new Event('change'));
+    }
+    if (edge.indexOf('left') >= 0) setField('camXMinInput', p.x);
+    if (edge.indexOf('right') >= 0) setField('camXMaxInput', p.x - state.camW);
+    if (edge.indexOf('top') >= 0) setField('camYMinInput', p.y);
+    if (edge.indexOf('bottom') >= 0) setField('camYMaxInput', p.y - state.camH);
+  }
+
   navCanvas.addEventListener('mousedown', function (ev) {
     ev.preventDefault();
-    navDragging = true;
-    navMoveTo(ev.clientX, ev.clientY);
+    var p = navClientToLogical(ev.clientX, ev.clientY);
+    var hit = navHitTestBounds(p.nx, p.ny);
+    if (hit) {
+      navDragging = hit;
+    } else {
+      navDragging = 'move';
+      navMoveTo(ev.clientX, ev.clientY);
+    }
   });
   window.addEventListener('mousemove', function (ev) {
     if (!navDragging) return;
-    navMoveTo(ev.clientX, ev.clientY);
+    if (navDragging === 'move') navMoveTo(ev.clientX, ev.clientY);
+    else navResizeTo(navDragging, ev.clientX, ev.clientY);
   });
   window.addEventListener('mouseup', function () { navDragging = false; });
 
