@@ -108,7 +108,8 @@ namespace ClaudeBridge
                 { "startingRoom", c.StartingRoom },
                 { "startX", c.StartX },
                 { "startY", c.StartY },
-                { "normalView", c.NormalView }
+                { "normalView", c.NormalView },
+                { "diagonalLoops", c.DiagonalLoops }
             }).ToList();
         }
 
@@ -169,6 +170,7 @@ namespace ClaudeBridge
             if (args.ContainsKey("startingRoom")) c.StartingRoom = GetInt(args, "startingRoom", c.StartingRoom);
             if (args.ContainsKey("startX")) c.StartX = GetInt(args, "startX", c.StartX);
             if (args.ContainsKey("startY")) c.StartY = GetInt(args, "startY", c.StartY);
+            if (args.ContainsKey("diagonalLoops")) c.DiagonalLoops = GetBool(args, "diagonalLoops", c.DiagonalLoops);
             MarkModified();
             return new Dictionary<string, object> { { "id", c.ID }, { "scriptName", c.ScriptName } };
         }
@@ -300,13 +302,16 @@ namespace ClaudeBridge
         // Views (loops/frames)
         // ---------------------------------------------------------------
 
-        // Reemplaza por completo los frames de un loop existente de una View
-        // (ID de la View + ID del loop, ambos ya tienen que existir - no crea
-        // Views ni Loops nuevos, ver AGS.Types.View.AddNewLoop() si hiciera
-        // falta eso despues). Cada elemento de "frames" es
-        // {"spriteNumber": N, "delay": 0, "flipped": false, "sound": 0} -
-        // solo "spriteNumber" es obligatorio. El ID de cada ViewFrame se
-        // reasigna secuencialmente (0..N-1) segun el orden de la lista.
+        // Reemplaza por completo los frames de un loop de una View (ID de la
+        // View + ID del loop). Si el loop todavia no existe, se crea con
+        // View.AddNewLoop() (que asigna el siguiente ID secuencial) las veces
+        // que haga falta - AGS espera loops con ID contiguos desde 0 (por
+        // ejemplo, para habilitar diagonal loops via Character.DiagonalLoops
+        // hacen falta los 8: agregar solo el 5/7 sin el 4/6 deja huecos).
+        // Cada elemento de "frames" es {"spriteNumber": N, "delay": 0,
+        // "flipped": false, "sound": 0} - solo "spriteNumber" es obligatorio.
+        // El ID de cada ViewFrame se reasigna secuencialmente (0..N-1) segun
+        // el orden de la lista.
         private object SetViewLoopFrames(Dictionary<string, object> args)
         {
             int viewId = RequireInt(args, "viewId");
@@ -315,8 +320,9 @@ namespace ClaudeBridge
             View view = _editor.CurrentGame.Views.FindViewByID(viewId, true);
             if (view == null) throw new InvalidOperationException("No existe la View " + viewId);
 
+            while (view.Loops.Count <= loopId) view.AddNewLoop();
             ViewLoop loop = view.Loops.FirstOrDefault(l => l.ID == loopId);
-            if (loop == null) throw new InvalidOperationException("La View " + viewId + " no tiene loop " + loopId);
+            if (loop == null) throw new InvalidOperationException("La View " + viewId + " no tiene loop " + loopId + " (AddNewLoop no genero el ID esperado).");
 
             List<object> framesArg = RequireList(args, "frames");
 
@@ -504,7 +510,16 @@ namespace ClaudeBridge
                         { "image", o.Image },
                         { "visible", o.Visible },
                         { "pxPos", GetCustomProperty(o.Properties, "PxPos") },
-                        { "pyPos", GetCustomProperty(o.Properties, "PyPos") }
+                        { "pyPos", GetCustomProperty(o.Properties, "PyPos") },
+                        // El orden de dibujado real de AGS lo decide esto, no el
+                        // orden de esta lista: BaselineOverridden==false usa StartY
+                        // como baseline. OJO: EffectiveBaseline es un campo aparte
+                        // que el Editor puede no mantener sincronizado (probado por
+                        // reflection contra el AGS.Types.dll real del proyecto, no
+                        // contra el codigo de GitHub - que es de otra version) - por
+                        // eso mandamos el Baseline crudo, no EffectiveBaseline.
+                        { "baseline", o.Baseline },
+                        { "baselineOverridden", o.BaselineOverridden }
                     }).ToList() }
             };
         }
@@ -579,6 +594,15 @@ namespace ClaudeBridge
             if (args.ContainsKey("y")) obj.StartY = GetInt(args, "y", obj.StartY);
             if (args.ContainsKey("pxPos")) SetCustomProperty(obj.Properties, "PxPos", GetInt(args, "pxPos", 0).ToString());
             if (args.ContainsKey("pyPos")) SetCustomProperty(obj.Properties, "PyPos", GetInt(args, "pyPos", 0).ToString());
+            // BaselineOverridden es un flag independiente en esta version (no
+            // derivado de Baseline>0 como en el codigo de GitHub de otra
+            // version) - si se manda un baseline explicito, es porque se
+            // quiere pinnear, asi que hay que prender el flag a mano.
+            if (args.ContainsKey("baseline"))
+            {
+                obj.Baseline = GetInt(args, "baseline", obj.Baseline);
+                obj.BaselineOverridden = true;
+            }
 
             room.Modified = true;
             MarkModified();

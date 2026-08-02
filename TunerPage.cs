@@ -42,6 +42,8 @@ namespace ClaudeBridge
     <input id='roomNumberInput' type='number' placeholder='numero (vacio = actual)'>
     <button id='loadRoomBtn'>Cargar</button>
     <div id='status'></div>
+    <button id='undoBtn' title='Ctrl+Z'>Deshacer</button>
+    <button id='redoBtn' title='Ctrl+Shift+Z'>Rehacer</button>
     <h3>Camara virtual</h3>
     <label>Ancho <input id='camWInput' type='number' value='1920'></label>
     <label>Alto <input id='camHInput' type='number' value='1080'></label>
@@ -68,6 +70,8 @@ namespace ClaudeBridge
     view: { panX: 0, panY: 0, zoom: 1 }
   };
   var dragging = null;
+  var undoHistory = [];
+  var redoStack = [];
   var canvas = document.getElementById('canvas');
   var ctx = canvas.getContext('2d');
 
@@ -118,6 +122,18 @@ namespace ClaudeBridge
     state.view.panY = 0;
   }
 
+  // El orden de dibujado real de AGS lo decide el baseline, no el orden en
+  // que vienen los objetos de get_room_details: BaselineOverridden==false usa
+  // la Y del objeto. Tocado localmente (aun sin aplicar) tambien cuenta,
+  // para que el preview reaccione al instante al editar el campo Baseline.
+  function effectiveBaseline(o) {
+    return (o.baselineOverridden || o.baselineTouched) ? o.baseline : o.y;
+  }
+
+  function drawOrder() {
+    return state.objects.slice().sort(function (a, b) { return effectiveBaseline(a) - effectiveBaseline(b); });
+  }
+
   function render() {
     var zoom = state.view.zoom;
     ctx.fillStyle = '#000';
@@ -125,7 +141,7 @@ namespace ClaudeBridge
     if (state.bgImage && state.bgImage.naturalWidth) {
       ctx.drawImage(state.bgImage, toCanvasX(0), toCanvasY(0), state.roomW * zoom, state.roomH * zoom);
     }
-    state.objects.forEach(function (o) {
+    drawOrder().forEach(function (o) {
       if (!o.visible || !o.spriteImg || !o.spriteImg.naturalWidth) return;
       var w = o.spriteImg.naturalWidth;
       var h = o.spriteImg.naturalHeight;
@@ -188,19 +204,95 @@ namespace ClaudeBridge
       addField('PxPos', 'pxPos');
       addField('PyPos', 'pyPos');
 
+      // Baseline decide el orden real de dibujado en AGS (no el orden de
+      // esta lista). Si no esta overridden en el juego, arranca mostrando el
+      // valor efectivo (=Y) como sugerencia, pero solo se manda al aplicar si
+      // el usuario lo toca a mano (para no pisar un objeto que hoy sigue su Y
+      // automaticamente y convertirlo en overridden sin querer).
+      var baselineLabel = document.createElement('label');
+      baselineLabel.textContent = 'Baseline';
+      var baselineInput = document.createElement('input');
+      baselineInput.type = 'number';
+      baselineInput.value = o.baseline;
+      baselineInput.title = o.baselineOverridden ? 'Override manual' : 'Sigue la Y del objeto (default de AGS)';
+      baselineInput.addEventListener('input', function () {
+        o.baseline = parseInt(baselineInput.value, 10) || 0;
+        o.baselineTouched = true;
+        render();
+      });
+      baselineLabel.appendChild(baselineInput);
+      div.appendChild(baselineLabel);
+
+      var before = snapshotOf(o);
       var applyBtn = document.createElement('button');
       applyBtn.textContent = 'Aplicar';
-      applyBtn.addEventListener('click', function () { applyObject(o); });
+      applyBtn.addEventListener('click', function () { applyObject(o, before); });
       div.appendChild(applyBtn);
 
       container.appendChild(div);
     });
   }
 
-  function applyObject(o) {
+  function snapshotOf(o) {
+    return { x: o.x, y: o.y, pxPos: o.pxPos, pyPos: o.pyPos, baseline: o.baseline, baselineTouched: o.baselineTouched };
+  }
+
+  function editArgsFor(o) {
+    var args = { roomNumber: state.roomNumber, objectId: o.id, x: o.x, y: o.y, pxPos: o.pxPos, pyPos: o.pyPos };
+    if (o.baselineOverridden || o.baselineTouched) args.baseline = o.baseline;
+    return args;
+  }
+
+  function applyObject(o, before) {
     setStatus('Aplicando objeto ' + o.id + '...');
-    post('edit_room_object', { roomNumber: state.roomNumber, objectId: o.id, x: o.x, y: o.y, pxPos: o.pxPos, pyPos: o.pyPos })
-      .then(function () { setStatus('Objeto ' + o.id + ' actualizado.'); })
+    post('edit_room_object', editArgsFor(o))
+      .then(function () {
+        setStatus('Objeto ' + o.id + ' actualizado.');
+        if (o.baselineTouched) o.baselineOverridden = o.baseline > 0;
+        if (before) {
+          undoHistory.push({ objectId: o.id, before: before, after: snapshotOf(o) });
+          redoStack = [];
+        }
+      })
+      .catch(function (err) { setStatus(err.message, true); });
+  }
+
+  function restoreSnapshot(o, snap) {
+    o.x = snap.x; o.y = snap.y; o.pxPos = snap.pxPos; o.pyPos = snap.pyPos;
+    o.baseline = snap.baseline; o.baselineTouched = snap.baselineTouched;
+  }
+
+  function undo() {
+    var action = undoHistory.pop();
+    if (!action) { setStatus('Nada para deshacer.'); return; }
+    var o = state.objects.find(function (x) { return x.id === action.objectId; });
+    if (!o) return;
+    restoreSnapshot(o, action.before);
+    redoStack.push(action);
+    post('edit_room_object', editArgsFor(o))
+      .then(function () {
+        if (o.baselineTouched) o.baselineOverridden = o.baseline > 0;
+        setStatus('Deshecho: objeto ' + o.id + '.');
+        renderLayerList();
+        render();
+      })
+      .catch(function (err) { setStatus(err.message, true); });
+  }
+
+  function redo() {
+    var action = redoStack.pop();
+    if (!action) { setStatus('Nada para rehacer.'); return; }
+    var o = state.objects.find(function (x) { return x.id === action.objectId; });
+    if (!o) return;
+    restoreSnapshot(o, action.after);
+    undoHistory.push(action);
+    post('edit_room_object', editArgsFor(o))
+      .then(function () {
+        if (o.baselineTouched) o.baselineOverridden = o.baseline > 0;
+        setStatus('Rehecho: objeto ' + o.id + '.');
+        renderLayerList();
+        render();
+      })
       .catch(function (err) { setStatus(err.message, true); });
   }
 
@@ -239,9 +331,12 @@ namespace ClaudeBridge
             id: o.id, name: o.name, x: o.x, y: o.y, image: o.image, visible: o.visible,
             pxPos: o.pxPos ? parseInt(o.pxPos, 10) : 0,
             pyPos: o.pyPos ? parseInt(o.pyPos, 10) : 0,
+            baseline: o.baseline, baselineOverridden: o.baselineOverridden, baselineTouched: false,
             spriteImg: null
           };
         });
+        undoHistory = [];
+        redoStack = [];
         return post('export_room_assets', {});
       })
       .then(function (assets) { return loadImages(assets); })
@@ -263,8 +358,9 @@ namespace ClaudeBridge
 
   function hitTest(mx, my) {
     var zoom = state.view.zoom;
-    for (var i = state.objects.length - 1; i >= 0; i--) {
-      var o = state.objects[i];
+    var ordered = drawOrder();
+    for (var i = ordered.length - 1; i >= 0; i--) {
+      var o = ordered[i];
       if (!o.visible || !o.spriteImg || !o.spriteImg.naturalWidth) continue;
       var w = o.spriteImg.naturalWidth * zoom;
       var h = o.spriteImg.naturalHeight * zoom;
@@ -292,7 +388,7 @@ namespace ClaudeBridge
     var hit = hitTest(mx, my);
     if (hit) {
       state.selectedId = hit.id;
-      dragging = { obj: hit, startMouseX: mx, startMouseY: my, startX: hit.x, startY: hit.y };
+      dragging = { obj: hit, startMouseX: mx, startMouseY: my, startX: hit.x, startY: hit.y, before: snapshotOf(hit) };
       renderLayerList();
       render();
     }
@@ -347,11 +443,30 @@ namespace ClaudeBridge
     if (!dragging) return;
     var wasPanning = dragging.panning;
     var o = dragging.obj;
+    var before = dragging.before;
     dragging = null;
     if (wasPanning) return;
     renderLayerList();
-    applyObject(o);
+    applyObject(o, before);
   });
+
+  // Ctrl+Z / Ctrl+Shift+Z (o Cmd en Mac). Se ignora con foco en un input para
+  // no pisar el undo nativo del navegador dentro de un campo de texto.
+  window.addEventListener('keydown', function (ev) {
+    var tag = document.activeElement ? document.activeElement.tagName : '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+    if (!(ev.ctrlKey || ev.metaKey)) return;
+    if (ev.key === 'z' || ev.key === 'Z') {
+      ev.preventDefault();
+      if (ev.shiftKey) redo(); else undo();
+    } else if (ev.key === 'y' || ev.key === 'Y') {
+      ev.preventDefault();
+      redo();
+    }
+  });
+
+  document.getElementById('undoBtn').addEventListener('click', undo);
+  document.getElementById('redoBtn').addEventListener('click', redo);
 
   document.getElementById('camXRange').addEventListener('input', function (ev) {
     state.camX = parseInt(ev.target.value, 10);
