@@ -1,4 +1,5 @@
 using System;
+using System.Drawing;
 using System.Linq;
 using System.Reflection;
 using AGS.Types;
@@ -88,6 +89,34 @@ namespace ClaudeBridge
             {
                 return false;
             }
+        }
+
+        // GetSpriteBitmap/GetRoomBackgroundForPreview SI son publicos en
+        // NativeProxy (a diferencia de SaveDefaultRoom/SaveGameFiles) - la unica
+        // razon para usar reflection ac es que AGS.Editor.NativeProxy vive en
+        // AGSEditor.exe, ensamblado que no referenciamos en tiempo de
+        // compilacion (solo AGS.Types). Sirven para exportar a PNG lo que la
+        // API publica de AGS.Types no expone en ningun otro lado (confirmado
+        // contra el codigo fuente real, ver ags-editor-claude-bridge en
+        // memoria): ni Sprite ni RoomObject tienen un Bitmap accesible.
+        public static Bitmap GetSpriteBitmap(int spriteNumber)
+        {
+            object nativeProxy = GetNativeProxyInstance();
+            MethodInfo method = nativeProxy.GetType().GetMethod("GetSpriteBitmap", BindingFlags.Public | BindingFlags.Instance);
+            if (method == null)
+                throw new InvalidOperationException("NativeProxy no tiene un metodo publico 'GetSpriteBitmap(int)'.");
+
+            return (Bitmap)method.Invoke(nativeProxy, new object[] { spriteNumber });
+        }
+
+        public static Bitmap GetRoomBackgroundForPreview(Room room, int backgroundNumber)
+        {
+            object nativeProxy = GetNativeProxyInstance();
+            MethodInfo method = nativeProxy.GetType().GetMethod("GetRoomBackgroundForPreview", BindingFlags.Public | BindingFlags.Instance);
+            if (method == null)
+                throw new InvalidOperationException("NativeProxy no tiene un metodo publico 'GetRoomBackgroundForPreview(Room, int)'.");
+
+            return (Bitmap)method.Invoke(nativeProxy, new object[] { room, backgroundNumber });
         }
 
         // Busca, entre campos y propiedades (publicos o no) del objeto dado, el

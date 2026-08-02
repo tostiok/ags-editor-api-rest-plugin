@@ -19,15 +19,45 @@ namespace ClaudeBridge
         private readonly JavaScriptSerializer _json = new JavaScriptSerializer();
         private volatile bool _stopping;
 
-        public BridgeServer(CommandHandler handler, int port)
+        // Puerto real en el que quedo escuchando (puede no ser basePort si ya
+        // estaba tomado por otra instancia del Editor - ver ClaudeBridgePlugin).
+        public int Port { get; private set; }
+
+        public BridgeServer(CommandHandler handler, int basePort, int maxAttempts)
         {
             _handler = handler;
 
             // "localhost" (ni "127.0.0.1" ni "+") es el prefijo que HttpListener
             // deja escuchar sin reserva de URL ACL / privilegios de administrador.
-            _listener = new HttpListener();
-            _listener.Prefixes.Add(string.Format("http://localhost:{0}/", port));
-            _listener.Start();
+            HttpListenerException lastError = null;
+            for (int i = 0; i < maxAttempts; i++)
+            {
+                int candidatePort = basePort + i;
+                HttpListener listener = new HttpListener();
+                listener.Prefixes.Add(string.Format("http://localhost:{0}/", candidatePort));
+                try
+                {
+                    listener.Start();
+                    _listener = listener;
+                    Port = candidatePort;
+                    lastError = null;
+                    break;
+                }
+                catch (HttpListenerException ex)
+                {
+                    // Puerto tomado por otra instancia del Editor - probar el siguiente.
+                    lastError = ex;
+                    listener.Close();
+                }
+            }
+
+            if (_listener == null)
+            {
+                throw new InvalidOperationException(string.Format(
+                    "No se pudo abrir el bridge en ningun puerto entre {0} y {1}: {2}",
+                    basePort, basePort + maxAttempts - 1,
+                    lastError != null ? lastError.Message : "error desconocido"));
+            }
 
             _thread = new Thread(Loop);
             _thread.IsBackground = true;
@@ -63,6 +93,16 @@ namespace ClaudeBridge
 
         private void HandleRequest(HttpListenerContext context)
         {
+            // GET sirve la pagina del afinador de capas y los PNG que vuelca
+            // export_room_assets - separado del protocolo JSON de accion/args
+            // que usan POST, y sin CORS porque todo queda en el mismo origen
+            // (la pagina se abre desde este mismo bridge).
+            if (context.Request.HttpMethod == "GET")
+            {
+                HandleGet(context);
+                return;
+            }
+
             string responseBody;
             int statusCode = 200;
 
@@ -102,6 +142,60 @@ namespace ClaudeBridge
             context.Response.ContentType = "application/json";
             context.Response.ContentLength64 = buffer.Length;
             context.Response.OutputStream.Write(buffer, 0, buffer.Length);
+            context.Response.OutputStream.Close();
+        }
+
+        private void HandleGet(HttpListenerContext context)
+        {
+            string path = context.Request.Url.AbsolutePath;
+            try
+            {
+                if (path == "/" || path == "/tuner" || path == "/tuner.html")
+                {
+                    WriteResponse(context, 200, "text/html; charset=utf-8", Encoding.UTF8.GetBytes(TunerPage.Html));
+                    return;
+                }
+
+                if (path.StartsWith("/assets/"))
+                {
+                    ServeAsset(context, path.Substring("/assets/".Length));
+                    return;
+                }
+
+                WriteResponse(context, 404, "text/plain", Encoding.UTF8.GetBytes("No encontrado: " + path));
+            }
+            catch (Exception ex)
+            {
+                WriteResponse(context, 500, "text/plain", Encoding.UTF8.GetBytes(ex.Message));
+            }
+        }
+
+        // "relative" viene de la URL (despues de /assets/), asi que puede traer
+        // cualquier cosa - se resuelve contra la raiz de export y se verifica
+        // que el resultado siga adentro antes de leerlo, para no servir
+        // archivos arbitrarios del disco via "../../".
+        private void ServeAsset(HttpListenerContext context, string relative)
+        {
+            string root = Path.GetFullPath(_handler.GetExportRoot());
+            string fullPath = Path.GetFullPath(Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar)));
+
+            if (!fullPath.StartsWith(root, StringComparison.OrdinalIgnoreCase) || !File.Exists(fullPath))
+            {
+                WriteResponse(context, 404, "text/plain", Encoding.UTF8.GetBytes("Asset no encontrado: " + relative));
+                return;
+            }
+
+            byte[] bytes = File.ReadAllBytes(fullPath);
+            string contentType = fullPath.EndsWith(".png", StringComparison.OrdinalIgnoreCase) ? "image/png" : "application/octet-stream";
+            WriteResponse(context, 200, contentType, bytes);
+        }
+
+        private static void WriteResponse(HttpListenerContext context, int statusCode, string contentType, byte[] body)
+        {
+            context.Response.StatusCode = statusCode;
+            context.Response.ContentType = contentType;
+            context.Response.ContentLength64 = body.Length;
+            context.Response.OutputStream.Write(body, 0, body.Length);
             context.Response.OutputStream.Close();
         }
 

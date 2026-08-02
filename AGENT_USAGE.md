@@ -4,15 +4,31 @@ Referencia operativa rápida. Para arquitectura/instalación/build ver `README.m
 en este mismo directorio — esto es solo lo necesario para *usar* el bridge ya
 instalado, sin tener que releer el resto.
 
-## 0. Precondición: túnel SSH
+## 0. Precondición: descubrir el puerto y levantar el túnel SSH
 
-El bridge solo escucha en loopback de la PC Windows (`desktop-ck034iu.local`,
-usuario `tostiok` — mismo host que el mount SSHFS del proyecto). Antes de
-cualquier request, verificar/levantar el túnel:
+Si hay un solo Editor abierto, casi siempre está en el puerto base `48765`. Pero
+si hay **varios Editores abiertos a la vez** (por ejemplo, uno donde el usuario
+trabaja a mano y otro para que este bridge lo use), cada instancia prueba
+puertos siguientes (`48766`, `48767`, ...) cuando el anterior ya está tomado —
+no asumir `48765` sin chequear.
+
+Cada instancia deja un archivo en
+`%TEMP%\ClaudeBridge\instances\<puerto>.json` (Windows) — accesible por el
+mismo mount SSHFS que el proyecto, típicamente en
+`.../C:/Users/tostiok/AppData/Local/Temp/ClaudeBridge/instances/`. Cada
+archivo tiene `{"port", "project", "pid", "startedAt"}`, donde `project` es
+`DirectoryPath` del juego cargado en esa instancia. Listar esos archivos para
+saber qué puerto corresponde al proyecto/instancia que se quiere controlar
+(un archivo desaparece solo si esa instancia cerró el Editor limpiamente; si
+quedó huérfano por un cierre abrupto, se sobreescribe solo la próxima vez que
+alguien tome ese mismo puerto).
+
+Una vez identificado el puerto, verificar/levantar el túnel (mismo host que
+el mount SSHFS):
 
 ```bash
-curl -sS --max-time 3 -X POST http://localhost:48765/ -d '{"action":"ping"}' \
-  || ssh -f -N -L 48765:localhost:48765 tostiok@desktop-ck034iu.local
+curl -sS --max-time 3 -X POST http://localhost:PUERTO/ -d '{"action":"ping"}' \
+  || ssh -f -N -L PUERTO:localhost:PUERTO tostiok@desktop-ck034iu.local
 ```
 
 Si `ping` sigue fallando después de levantar el túnel, el Editor de AGS no está
@@ -59,8 +75,21 @@ Correrlos antes de crear algo (personaje, sprite, room) para no pisar un
 | `get_room_details` | — | hotspots/regiones/objetos de la room cargada — incluye TODOS los slots (hasta el máximo de AGS), no solo los usados |
 | `edit_room_hotspot` | `hotspotId` | requiere `load_room` de esa sala primero |
 | `edit_room_region` | `regionId` | ídem — ver nombres de propiedad abajo |
+| `edit_room_object` | `objectId` | `x`/`y` → `StartX`/`StartY`; `pxPos`/`pyPos` → custom properties `PxPos`/`PyPos` (las que usa el módulo `rellax`) |
+| `export_room_assets` | — | vuelca a PNG el background y los sprites de los objetos de la room cargada, en `<gameDir>/_ClaudeBridgeExport/room<N>/`. Usado por la página del afinador de capas (ver abajo) |
 | `create_room` | `roomNumber` | **experimental**, ver §5 |
 | `save_game` | — | best-effort, puede devolver `"saved": false` |
+
+## 3.1 Página del afinador de capas (GET, no `curl`)
+
+Además del protocolo POST, el bridge sirve por **GET** una página HTML/JS
+standalone en `http://localhost:PUERTO/` (o `/tuner`): muestra el background y
+los objetos de la room cargada con una cámara virtual (slider) que reproduce
+la fórmula de `rellax.asc` en el cliente, y deja arrastrar capas / editar
+`PxPos`/`PyPos` a mano, escribiendo cambios puntuales vía `edit_room_object`.
+No hace falta `curl` para esto — abrir esa URL en un navegador (a través del
+mismo túnel SSH del puerto). Los PNG exportados se sirven en `/assets/...`
+desde `_ClaudeBridgeExport`, con un chequeo de path traversal.
 
 ## 4. Gotcha de nombres: diseño vs. runtime
 

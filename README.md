@@ -37,7 +37,10 @@ Por eso el ensamblado se llama exactamente `ags.plugin.claudebridge.dll`.
 Una vez instanciado (`ClaudeBridgePlugin.cs`), el plugin levanta un
 `System.Net.HttpListener` en `http://localhost:48765/` (loopback, dentro del
 mismo proceso del Editor) y despacha comandos JSON contra la instancia real de
-`IAGSEditor` que le pasó el Editor.
+`IAGSEditor` que le pasó el Editor. Si ese puerto ya está tomado (por ejemplo,
+porque hay otro Editor abierto al mismo tiempo), prueba los siguientes puertos
+(`48766`, `48767`, ...) en vez de fallar — ver "Varias instancias abiertas a
+la vez" más abajo.
 
 ### Por qué el prefijo tiene que ser literalmente `localhost`
 
@@ -105,10 +108,23 @@ proyecto `.agf`, solo el proceso del Editor).
 si tiró un error al abrir el Editor (excepción no atrapada en el constructor del
 plugin) — `PluginsComponent` atrapa y muestra cualquier excepción en un diálogo.
 
+## Varias instancias abiertas a la vez
+
+Cada instancia del Editor que carga el plugin registra un archivo en
+`%TEMP%\ClaudeBridge\instances\<puerto>.json` (Windows) con
+`{"port", "project", "pid", "startedAt"}`, donde `project` es el
+`DirectoryPath` del juego que tiene cargado esa instancia. Esa carpeta es
+visible desde Linux por el mismo mount SSHFS del proyecto (típicamente en
+`.../C:/Users/tostiok/AppData/Local/Temp/ClaudeBridge/instances/`). Antes de
+asumir el puerto `48765`, listar esos archivos para saber en qué puerto quedó
+la instancia que se quiere controlar — el archivo se borra solo si esa
+instancia cerró el Editor de forma limpia.
+
 ## Conectarse desde Linux
 
 El bridge solo escucha en loopback de la Windows, así que hace falta un túnel
-SSH (mismo host que usa el mount SSHFS):
+SSH (mismo host que usa el mount SSHFS) al puerto que le tocó a la instancia
+que se quiere usar (ver sección anterior):
 
 ```bash
 ssh -f -N -L 48765:localhost:48765 tostiok@desktop-ck034iu.local

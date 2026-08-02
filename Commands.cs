@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Imaging;
 using System.IO;
 using System.Linq;
 using AGS.Types;
@@ -20,6 +21,28 @@ namespace ClaudeBridge
             _editor = editor;
         }
 
+        // FilesAddedOrRemoved es publica en AGS.Types.Game (no hace falta
+        // reflection): "If this is set, then the editor is more forceful about
+        // making the user save the game on exit." El Editor la usa el mismo en
+        // RoomsComponent.CreateNewRoom() despues de agregar una room. Todas las
+        // mutaciones del bridge la marcan: pasan por Add/Remove/setters
+        // directos sobre las listas de IGame, no por el camino normal de la UI
+        // del Editor, asi que sin esto el Editor puede no darse cuenta de que
+        // hay algo para guardar y descartarlo en silencio al cerrar.
+        private void MarkModified()
+        {
+            Game game = _editor.CurrentGame as Game;
+            if (game != null) game.FilesAddedOrRemoved = true;
+        }
+
+        // Usado por BridgeServer para servir los assets exportados via GET
+        // /assets/... sin que ese servidor tenga que conocer el layout interno
+        // del juego.
+        public string GetExportRoot()
+        {
+            return Path.Combine(_editor.CurrentGame.DirectoryPath, "_ClaudeBridgeExport");
+        }
+
         public object Dispatch(string action, Dictionary<string, object> args)
         {
             args = args ?? new Dictionary<string, object>();
@@ -37,12 +60,16 @@ namespace ClaudeBridge
                 case "delete_sprite": return DeleteSprite(args);
                 case "list_scripts": return ListScripts();
                 case "add_script": return AddScript(args);
+                case "remove_script": return RemoveScript(args);
                 case "reorder_script": return ReorderScript(args);
+                case "set_view_loop_frames": return SetViewLoopFrames(args);
                 case "list_rooms": return ListRooms();
                 case "load_room": return LoadRoom(args);
                 case "get_room_details": return GetRoomDetails();
                 case "edit_room_hotspot": return EditRoomHotspot(args);
                 case "edit_room_region": return EditRoomRegion(args);
+                case "edit_room_object": return EditRoomObject(args);
+                case "export_room_assets": return ExportRoomAssets(args);
                 case "create_room": return CreateRoom(args);
                 case "save_game": return SaveGame();
                 default:
@@ -107,6 +134,7 @@ namespace ClaudeBridge
             if (args.ContainsKey("idleView")) character.IdleView = GetInt(args, "idleView", 0);
 
             characters.Add(character);
+            MarkModified();
 
             return new Dictionary<string, object> { { "id", character.ID }, { "scriptName", character.ScriptName } };
         }
@@ -141,6 +169,7 @@ namespace ClaudeBridge
             if (args.ContainsKey("startingRoom")) c.StartingRoom = GetInt(args, "startingRoom", c.StartingRoom);
             if (args.ContainsKey("startX")) c.StartX = GetInt(args, "startX", c.StartX);
             if (args.ContainsKey("startY")) c.StartY = GetInt(args, "startY", c.StartY);
+            MarkModified();
             return new Dictionary<string, object> { { "id", c.ID }, { "scriptName", c.ScriptName } };
         }
 
@@ -148,6 +177,7 @@ namespace ClaudeBridge
         {
             Character c = FindCharacter(args);
             _editor.CurrentGame.Characters.Remove(c);
+            MarkModified();
             return new Dictionary<string, object> { { "deleted", true }, { "id", c.ID }, { "scriptName", c.ScriptName } };
         }
 
@@ -193,6 +223,8 @@ namespace ClaudeBridge
                 { "number", sprite.Number },
                 { "width", sprite.Width },
                 { "height", sprite.Height },
+                { "alphaChannel", sprite.AlphaChannel },
+                { "importAlphaChannel", sprite.ImportAlphaChannel },
                 // Solo el nombre de la carpeta inmediata que lo contiene, no el path
                 // completo (para eso usar list_sprites, que arma el path recursivamente).
                 { "folderName", folder != null ? folder.Name : null }
@@ -209,6 +241,7 @@ namespace ClaudeBridge
             using (Bitmap bitmap = new Bitmap(imagePath))
             {
                 Sprite sprite = _editor.CreateNewSprite(folder, bitmap, transparency, useAlpha);
+                MarkModified();
                 return new Dictionary<string, object> { { "spriteNumber", sprite.Number } };
             }
         }
@@ -224,6 +257,7 @@ namespace ClaudeBridge
             {
                 _editor.ChangeSpriteImage(spriteNumber, bitmap, transparency, useAlpha);
             }
+            MarkModified();
             return new Dictionary<string, object> { { "spriteNumber", spriteNumber } };
         }
 
@@ -231,6 +265,7 @@ namespace ClaudeBridge
         {
             int spriteNumber = RequireInt(args, "spriteNumber");
             _editor.DeleteSprite(spriteNumber);
+            MarkModified();
             return new Dictionary<string, object> { { "deleted", true }, { "spriteNumber", spriteNumber } };
         }
 
@@ -259,6 +294,50 @@ namespace ClaudeBridge
                 throw new InvalidOperationException("transparency invalida: " + value +
                     " (valores validos: " + string.Join(", ", Enum.GetNames(typeof(SpriteImportTransparency))) + ")");
             return result;
+        }
+
+        // ---------------------------------------------------------------
+        // Views (loops/frames)
+        // ---------------------------------------------------------------
+
+        // Reemplaza por completo los frames de un loop existente de una View
+        // (ID de la View + ID del loop, ambos ya tienen que existir - no crea
+        // Views ni Loops nuevos, ver AGS.Types.View.AddNewLoop() si hiciera
+        // falta eso despues). Cada elemento de "frames" es
+        // {"spriteNumber": N, "delay": 0, "flipped": false, "sound": 0} -
+        // solo "spriteNumber" es obligatorio. El ID de cada ViewFrame se
+        // reasigna secuencialmente (0..N-1) segun el orden de la lista.
+        private object SetViewLoopFrames(Dictionary<string, object> args)
+        {
+            int viewId = RequireInt(args, "viewId");
+            int loopId = RequireInt(args, "loopId");
+
+            View view = _editor.CurrentGame.Views.FindViewByID(viewId, true);
+            if (view == null) throw new InvalidOperationException("No existe la View " + viewId);
+
+            ViewLoop loop = view.Loops.FirstOrDefault(l => l.ID == loopId);
+            if (loop == null) throw new InvalidOperationException("La View " + viewId + " no tiene loop " + loopId);
+
+            List<object> framesArg = RequireList(args, "frames");
+
+            loop.Frames.Clear();
+            for (int i = 0; i < framesArg.Count; i++)
+            {
+                Dictionary<string, object> frameArg = (Dictionary<string, object>)framesArg[i];
+                ViewFrame frame = new ViewFrame(i);
+                frame.Image = RequireInt(frameArg, "spriteNumber");
+                frame.Delay = GetInt(frameArg, "delay", 0);
+                frame.Flipped = GetBool(frameArg, "flipped", false);
+                frame.Sound = GetInt(frameArg, "sound", 0);
+                loop.Frames.Add(frame);
+            }
+
+            if (args.ContainsKey("runNextLoop")) loop.RunNextLoop = GetBool(args, "runNextLoop", loop.RunNextLoop);
+
+            view.NotifyClientsOfUpdate();
+            MarkModified();
+
+            return new Dictionary<string, object> { { "viewId", viewId }, { "loopId", loopId }, { "frameCount", loop.Frames.Count } };
         }
 
         // ---------------------------------------------------------------
@@ -317,8 +396,28 @@ namespace ClaudeBridge
 
             int index = GetInt(args, "index", -1);
             scripts.AddAt(scriptAndHeader, index);
+            MarkModified();
 
             return new Dictionary<string, object> { { "name", name }, { "index", index == -1 ? scripts.Count - 1 : index } };
+        }
+
+        // Saca un modulo YA registrado del proyecto (de la lista que usa el
+        // compilador). NO borra el .asc/.ash del disco - solo lo desregistra,
+        // igual que delete_character/delete_sprite no tocan archivos. Se puede
+        // volver a agregar despues con add_script sin perder nada.
+        private object RemoveScript(Dictionary<string, object> args)
+        {
+            string name = RequireString(args, "name");
+            string ascFileName = name + ".asc";
+
+            ScriptsAndHeaders scripts = _editor.CurrentGame.ScriptsAndHeaders;
+            ScriptAndHeader sh = scripts.GetScriptAndHeaderByFilename(ascFileName);
+            if (sh == null) throw new InvalidOperationException("No hay un modulo de script '" + name + "' registrado.");
+
+            scripts.Remove(sh);
+            MarkModified();
+
+            return new Dictionary<string, object> { { "name", name }, { "removed", true } };
         }
 
         // Mueve un modulo YA registrado a una posicion absoluta del arbol.
@@ -336,6 +435,7 @@ namespace ClaudeBridge
             int index = RequireInt(args, "index");
             scripts.Remove(sh);
             scripts.AddAt(sh, index);
+            MarkModified();
 
             return new Dictionary<string, object> { { "name", name }, { "index", index == -1 ? scripts.Count - 1 : index } };
         }
@@ -402,9 +502,30 @@ namespace ClaudeBridge
                         { "x", o.StartX },
                         { "y", o.StartY },
                         { "image", o.Image },
-                        { "visible", o.Visible }
+                        { "visible", o.Visible },
+                        { "pxPos", GetCustomProperty(o.Properties, "PxPos") },
+                        { "pyPos", GetCustomProperty(o.Properties, "PyPos") }
                     }).ToList() }
             };
+        }
+
+        // Devuelve el valor de una custom property como string, o null si el
+        // objeto no la tiene definida (el indexador de CustomProperties tira
+        // KeyNotFoundException si se le pide una clave inexistente).
+        private static string GetCustomProperty(CustomProperties properties, string name)
+        {
+            CustomProperty prop;
+            return properties.PropertyValues.TryGetValue(name, out prop) ? prop.Value : null;
+        }
+
+        // Crea o actualiza una custom property (mismo motivo que GetCustomProperty:
+        // el indexador no tiene setter y tira si la clave no existe todavia).
+        private static void SetCustomProperty(CustomProperties properties, string name, string value)
+        {
+            if (properties.PropertyValues.ContainsKey(name))
+                properties[name].Value = value;
+            else
+                properties.PropertyValues.Add(name, new CustomProperty(name, value));
         }
 
         private object EditRoomHotspot(Dictionary<string, object> args)
@@ -420,6 +541,7 @@ namespace ClaudeBridge
             if (args.ContainsKey("walkToY")) hotspot.WalkToPoint = new Point(hotspot.WalkToPoint.X, GetInt(args, "walkToY", hotspot.WalkToPoint.Y));
 
             room.Modified = true;
+            MarkModified();
             return new Dictionary<string, object> { { "hotspotId", hotspotId } };
         }
 
@@ -439,7 +561,73 @@ namespace ClaudeBridge
             if (args.ContainsKey("lightLevel")) region.LightLevel = GetInt(args, "lightLevel", region.LightLevel);
 
             room.Modified = true;
+            MarkModified();
             return new Dictionary<string, object> { { "regionId", regionId } };
+        }
+
+        // "pxPos"/"pyPos" son las custom properties que usa el modulo rellax
+        // (ver docs/parallax-tuner-brief.md) - se guardan como string igual que
+        // el resto de las custom properties de AGS.
+        private object EditRoomObject(Dictionary<string, object> args)
+        {
+            ILoadedRoom room = RequireCurrentRoom(args);
+            int objectId = RequireInt(args, "objectId");
+            RoomObject obj = room.Objects.FirstOrDefault(o => o.ID == objectId);
+            if (obj == null) throw new InvalidOperationException("La room no tiene objeto " + objectId);
+
+            if (args.ContainsKey("x")) obj.StartX = GetInt(args, "x", obj.StartX);
+            if (args.ContainsKey("y")) obj.StartY = GetInt(args, "y", obj.StartY);
+            if (args.ContainsKey("pxPos")) SetCustomProperty(obj.Properties, "PxPos", GetInt(args, "pxPos", 0).ToString());
+            if (args.ContainsKey("pyPos")) SetCustomProperty(obj.Properties, "PyPos", GetInt(args, "pyPos", 0).ToString());
+
+            room.Modified = true;
+            MarkModified();
+            return new Dictionary<string, object> { { "objectId", objectId } };
+        }
+
+        // Vuelca a PNG el background y los sprites de los objetos de la room
+        // cargada, para que una herramienta externa (fuera del Editor) los
+        // pueda usar sin tener que reimplementar el renderizado de AGS.
+        // Ni Sprite ni RoomObject exponen un Bitmap por API publica - ver
+        // NativeInterop para el porque de la reflection ac.
+        private object ExportRoomAssets(Dictionary<string, object> args)
+        {
+            ILoadedRoom room = RequireCurrentRoom(args);
+            // Relativo a GetExportRoot() (que ya apunta a _ClaudeBridgeExport),
+            // no al gameDir - tiene que quedar consistente con como
+            // BridgeServer.ServeAsset resuelve "/assets/<relativeDir>/...".
+            string relativeDir = "room" + room.Number;
+            string exportDir = Path.Combine(GetExportRoot(), relativeDir);
+            Directory.CreateDirectory(exportDir);
+
+            const string backgroundFile = "background.png";
+            using (Bitmap bg = NativeInterop.GetRoomBackgroundForPreview((Room)room, 0))
+            {
+                bg.Save(Path.Combine(exportDir, backgroundFile), ImageFormat.Png);
+            }
+
+            var spriteFiles = new Dictionary<int, string>();
+            foreach (RoomObject obj in room.Objects)
+            {
+                if (spriteFiles.ContainsKey(obj.Image)) continue;
+                string fileName = "sprite_" + obj.Image + ".png";
+                using (Bitmap sprite = NativeInterop.GetSpriteBitmap(obj.Image))
+                {
+                    sprite.Save(Path.Combine(exportDir, fileName), ImageFormat.Png);
+                }
+                spriteFiles.Add(obj.Image, fileName);
+            }
+
+            return new Dictionary<string, object>
+            {
+                { "relativeDir", relativeDir.Replace('\\', '/') },
+                { "background", backgroundFile },
+                { "sprites", spriteFiles.Select(kv => new Dictionary<string, object>
+                    {
+                        { "spriteNumber", kv.Key },
+                        { "file", kv.Value }
+                    }).ToList() }
+            };
         }
 
         private IRoom FindRoom(int roomNumber)
@@ -495,6 +683,7 @@ namespace ClaudeBridge
             File.WriteAllText(newRoom.ScriptFileName, "// room script file" + Environment.NewLine);
 
             _editor.CurrentGame.Rooms.Add(newRoom);
+            MarkModified();
 
             NativeInterop.TryRefreshRoomsTree(_editor);
             bool saved = NativeInterop.TrySaveGame(_editor);
@@ -557,6 +746,20 @@ namespace ClaudeBridge
             object value;
             if (!args.TryGetValue(key, out value) || value == null) return defaultValue;
             return Convert.ToBoolean(value);
+        }
+
+        // JavaScriptSerializer.DeserializeObject representa un array JSON como
+        // ArrayList (no List<object>) - se acepta cualquier IEnumerable no-string
+        // en vez de asumir el tipo concreto.
+        private static List<object> RequireList(Dictionary<string, object> args, string key)
+        {
+            object value;
+            if (!args.TryGetValue(key, out value) || value == null)
+                throw new InvalidOperationException("Falta el argumento requerido: " + key);
+            System.Collections.IEnumerable enumerable = value as System.Collections.IEnumerable;
+            if (enumerable == null || value is string)
+                throw new InvalidOperationException("El argumento '" + key + "' debe ser una lista.");
+            return enumerable.Cast<object>().ToList();
         }
     }
 }
