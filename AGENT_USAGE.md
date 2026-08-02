@@ -1,0 +1,97 @@
+# Cómo usar el bridge de ClaudeBridge (para un agente)
+
+Referencia operativa rápida. Para arquitectura/instalación/build ver `README.md`
+en este mismo directorio — esto es solo lo necesario para *usar* el bridge ya
+instalado, sin tener que releer el resto.
+
+## 0. Precondición: túnel SSH
+
+El bridge solo escucha en loopback de la PC Windows (`desktop-ck034iu.local`,
+usuario `tostiok` — mismo host que el mount SSHFS del proyecto). Antes de
+cualquier request, verificar/levantar el túnel:
+
+```bash
+curl -sS --max-time 3 -X POST http://localhost:48765/ -d '{"action":"ping"}' \
+  || ssh -f -N -L 48765:localhost:48765 tostiok@desktop-ck034iu.local
+```
+
+Si `ping` sigue fallando después de levantar el túnel, el Editor de AGS no está
+abierto en la Windows (el plugin solo corre mientras el Editor está abierto) —
+avisarle al usuario, no asumir que se puede abrir el Editor de forma remota.
+
+## 1. Protocolo
+
+POST a `http://localhost:48765/`, body JSON `{"action": "...", "args": {...}}`.
+Respuesta `{"ok": true, "result": ...}` o `{"ok": false, "error": "..."}`.
+`args` se omite si la acción no necesita ninguno.
+
+```bash
+curl -sS -X POST http://localhost:48765/ -H "Content-Type: application/json" \
+  -d '{"action":"ping"}'
+```
+
+## 2. Antes de escribir: leer, no asumir
+
+`list_characters` y `list_rooms` están verificados contra el proyecto real.
+Correrlos antes de crear algo (personaje, sprite, room) para no pisar un
+`scriptName`/número existente — las acciones de creación fallan con un
+`"error"` claro si ya existe, pero es más barato chequear antes.
+
+## 3. Comandos y args mínimos
+
+| Acción | Args obligatorios | Notas |
+|---|---|---|
+| `ping` | — | health check + contexto (juego, cantidad de rooms/personajes, room cargada) |
+| `list_characters` | — | |
+| `list_rooms` | — | |
+| `create_character` | `scriptName` | falla si el `scriptName` ya existe |
+| `create_sprite` | `imagePath` | `imagePath` es una ruta **de Windows** (`C:\...`), no la ruta del mount Linux |
+| `replace_sprite` | `spriteNumber`, `imagePath` | ídem |
+| `load_room` | `roomNumber` | necesario antes de `edit_room_*` |
+| `edit_room_hotspot` | `hotspotId` | requiere `load_room` de esa sala primero |
+| `edit_room_region` | `regionId` | ídem — ver nombres de propiedad abajo |
+| `create_room` | `roomNumber` | **experimental**, ver §5 |
+| `save_game` | — | best-effort, puede devolver `"saved": false` |
+
+## 4. Gotcha de nombres: diseño vs. runtime
+
+`edit_room_region` usa los nombres de la API de **diseño**
+(`AGS.Types.RoomRegion`), que **no** son los mismos que en AGScript (runtime):
+
+| Acá (`edit_room_region`) | NO uses (eso es AGScript) |
+|---|---|
+| `tintEnabled` → `UseColourTint` | `TintEnabled` |
+| `tintRed` → `RedTint` | `TintRed` |
+| `tintGreen` → `GreenTint` | `TintGreen` |
+| `tintBlue` → `BlueTint` | `TintBlue` |
+| `tintSaturation` / `tintLuminance` / `lightLevel` | (estos sí coinciden) |
+
+En `edit_room_hotspot` el campo de nombre corto es `name` (mapea a
+`RoomHotspot.Name`), no `scriptName`.
+
+## 5. `create_room`: leer esto antes de llamarlo
+
+No existe API pública para crear rooms en AGS — esta acción reimplementa a
+mano la lógica interna del Editor y usa reflection para el paso que escribe el
+`.crm`. Después de llamarla:
+
+1. Mirar `result.gameSaved`. Si es `false`, los archivos (`.crm`/`.asc`) ya
+   están en disco pero la room **no quedó registrada en `Game.agf`** — avisarle
+   al usuario que abra el Editor y guarde con Ctrl+S antes de cerrar el
+   proyecto, o la referencia se pierde (quedarían archivos huérfanos).
+2. Esta acción NO pinta máscaras (walkable areas/regiones/hotspots) ni importa
+   un background — la room nace con las máscaras en blanco. El diseño visual
+   de la sala sigue necesitando el Editor de AGS a mano.
+3. Si falla con una excepción de reflection (miembro no encontrado), es porque
+   cambió algo interno de la versión de AGS instalada — no reintentar variando
+   los args, es un problema de compatibilidad, no de uso.
+
+## 6. Qué hacer si algo fallla
+
+- `{"ok": false, "error": "..."}` con mensaje claro → error de uso (falta un
+  arg, `scriptName`/número duplicado, room no cargada). Corregir y reintentar.
+- Timeout / connection refused → el túnel se cayó o el Editor se cerró, volver
+  al paso 0.
+- Excepción con nombres de clases/métodos internos de AGS.Editor en el mensaje
+  → viene de `NativeInterop.cs` (reflection), típicamente en `create_room` o
+  `save_game`. No es recuperable desde acá; reportarlo, no reintentar en loop.
