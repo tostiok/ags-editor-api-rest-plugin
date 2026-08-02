@@ -27,13 +27,25 @@ Una vez identificado el puerto, verificar/levantar el túnel (mismo host que
 el mount SSHFS):
 
 ```bash
-curl -sS --max-time 3 -X POST http://localhost:PUERTO/ -d '{"action":"ping"}' \
-  || ssh -f -N -L PUERTO:localhost:PUERTO tostiok@desktop-ck034iu.local
+curl -sS --max-time 3 http://localhost:PUERTO/api/ping \
+  || ssh -f -N -L PUERTO:127.0.0.1:PUERTO tostiok@desktop-ck034iu.local
 ```
 
-Si `ping` sigue fallando después de levantar el túnel, el Editor de AGS no está
+**El destino del túnel va a `127.0.0.1`, no a `localhost`** (medido: con
+`-L PUERTO:localhost:PUERTO` el `localhost` lo resuelve la Windows y la conexión
+muere del lado remoto). El síntoma engaña, porque `curl` conecta bien contra el
+extremo local del túnel y recién después reporta `Empty reply from server`, que
+parece un bridge roto. Mismo gotcha que G10 de `docs/spec-runtime-game-api.md`,
+que lo documenta para el túnel al juego.
+
+Si el ping sigue fallando después de levantar el túnel, el Editor de AGS no está
 abierto en la Windows (el plugin solo corre mientras el Editor está abierto) —
 avisarle al usuario, no asumir que se puede abrir el Editor de forma remota.
+Ojo con un caso intermedio: si el Editor está abierto pero fue reabierto,
+`netstat` puede mostrar el puerto en `LISTENING` bajo el PID 4 (`http.sys`, la
+reserva del kernel) sin que haya nadie atendiendo, y el archivo de instancia
+queda con el PID viejo. Comparar el `pid` del `.json` contra
+`tasklist | findstr AGSEditor` antes de dar por muerto el bridge.
 
 ## 0.1 Claves de acceso (si están activadas)
 
