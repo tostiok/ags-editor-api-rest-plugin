@@ -5,13 +5,13 @@ using System.IO;
 using System.Threading;
 using System.Web.Script.Serialization;
 
-namespace ClaudeBridge
+namespace AgsRestApi
 {
-    // Deja un archivo por instancia en %TEMP%\ClaudeBridge\instances\<port>.json
-    // para que, con varios Editores abiertos a la vez (cada uno en un puerto
-    // distinto - ver BridgeServer), se pueda listar desde Linux (via el mismo
-    // mount SSHFS que ya se usa para el proyecto) que puerto corresponde a que
-    // proyecto antes de levantar el tunel SSH.
+    // Drops one file per instance in %TEMP%\AgsRestApi\instances\<port>.json
+    // so that, with several Editors open at once (each on a different port -
+    // see RestApiServer), it is possible to list from Linux (over the same
+    // SSHFS mount already used for the project) which port belongs to which
+    // project before bringing up the SSH tunnel.
     internal class InstanceRegistry : IDisposable
     {
         private readonly string _filePath;
@@ -27,17 +27,17 @@ namespace ClaudeBridge
             _getProjectDirectory = getProjectDirectory;
             _startedAt = DateTime.Now.ToString("s");
 
-            string dir = Path.Combine(Path.GetTempPath(), "ClaudeBridge", "instances");
+            string dir = Path.Combine(Path.GetTempPath(), "AgsRestApi", "instances");
             Directory.CreateDirectory(dir);
             _filePath = Path.Combine(dir, port + ".json");
 
             Write(null);
 
-            // IAGSEditor no expone ningun evento publico de "proyecto cargado":
-            // en el momento en que el Editor instancia el plugin, CurrentGame
-            // todavia puede no tener DirectoryPath poblado. Reintentar hasta
-            // que deje de ser null/vacio y recien ahi reescribir el archivo -
-            // se frena solo apenas lo consigue.
+            // IAGSEditor exposes no public "project loaded" event: by the time
+            // the Editor instantiates the plugin, CurrentGame may still not
+            // have DirectoryPath populated. Retry until it stops being
+            // null/empty and only then rewrite the file - it stops itself as
+            // soon as it gets it.
             _timer = new Timer(_ => TryRefreshProject(), null, 500, 500);
         }
 

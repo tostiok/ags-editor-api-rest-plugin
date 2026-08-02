@@ -1,7 +1,7 @@
-namespace ClaudeBridge
+namespace AgsRestApi
 {
     // Pagina standalone del afinador de capas de parallax, servida por
-    // BridgeServer via GET / (o /tuner). Todo el calculo de posicion en
+    // RestApiServer via GET / (o /tuner). Todo el calculo de posicion en
     // pantalla pasa en el cliente (formula de rellax reversada, ver
     // docs/parallax-tuner-brief.md); solo al soltar un arrastre o apretar
     // "Aplicar" se dispara un POST puntual a edit_room_object. Sin
@@ -276,7 +276,7 @@ namespace ClaudeBridge
   var navDragging = false;
 
   // Si el bridge tiene 'Requerir token' activo, la pagina solo carga con
-  // ?token=X en la URL (ver BridgeServer.IsAuthorized) - se reenvia ese mismo
+  // ?token=X en la URL (ver RestApiServer.IsAuthorized) - se reenvia ese mismo
   // token como header en los POST de este mismo origen.
   var authToken = new URLSearchParams(location.search).get('token');
 
@@ -709,7 +709,7 @@ namespace ClaudeBridge
   document.getElementById('saveBtn').addEventListener('click', saveAll);
 
   // <img src> no puede llevar headers - si hay token, va como query string
-  // (BridgeServer.IsAuthorized tambien lo acepta ahi para GET).
+  // (RestApiServer.IsAuthorized tambien lo acepta ahi para GET).
   function assetUrl(path) {
     return authToken ? path + '?token=' + encodeURIComponent(authToken) : path;
   }

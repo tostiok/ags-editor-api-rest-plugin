@@ -6,12 +6,12 @@ using System.Text;
 using System.Threading;
 using System.Web.Script.Serialization;
 
-namespace ClaudeBridge
+namespace AgsRestApi
 {
-    // Servidor HTTP minimo en localhost. Protocolo: POST con body JSON
-    // {"action": "...", "args": {...}} -> respuesta JSON {"ok": true, "result": ...}
-    // o {"ok": false, "error": "..."}.
-    internal class BridgeServer : IDisposable
+    // Minimal HTTP server on localhost. Protocol: POST with JSON body
+    // {"action": "...", "args": {...}} -> JSON response {"ok": true, "result": ...}
+    // or {"ok": false, "error": "..."}.
+    internal class RestApiServer : IDisposable
     {
         private readonly HttpListener _listener;
         private readonly CommandHandler _handler;
@@ -21,18 +21,18 @@ namespace ClaudeBridge
         private readonly JavaScriptSerializer _json = new JavaScriptSerializer();
         private volatile bool _stopping;
 
-        // Puerto real en el que quedo escuchando (puede no ser basePort si ya
-        // estaba tomado por otra instancia del Editor - ver ClaudeBridgePlugin).
+        // Actual port it ended up listening on (may not be basePort if that one
+        // was already taken by another Editor instance - see RestApiPlugin).
         public int Port { get; private set; }
 
-        public BridgeServer(CommandHandler handler, int basePort, int maxAttempts, TokenStore tokenStore)
+        public RestApiServer(CommandHandler handler, int basePort, int maxAttempts, TokenStore tokenStore)
         {
             _handler = handler;
             _restRouter = new RestRouter(handler);
             _tokenStore = tokenStore;
 
-            // "localhost" (ni "127.0.0.1" ni "+") es el prefijo que HttpListener
-            // deja escuchar sin reserva de URL ACL / privilegios de administrador.
+            // "localhost" (not "127.0.0.1", not "+") is the prefix HttpListener
+            // lets you listen on without a URL ACL reservation / admin rights.
             HttpListenerException lastError = null;
             for (int i = 0; i < maxAttempts; i++)
             {
@@ -49,7 +49,7 @@ namespace ClaudeBridge
                 }
                 catch (HttpListenerException ex)
                 {
-                    // Puerto tomado por otra instancia del Editor - probar el siguiente.
+                    // Port taken by another Editor instance - try the next one.
                     lastError = ex;
                     listener.Close();
                 }
@@ -65,7 +65,7 @@ namespace ClaudeBridge
 
             _thread = new Thread(Loop);
             _thread.IsBackground = true;
-            _thread.Name = "ClaudeBridge";
+            _thread.Name = "AgsRestApi";
             _thread.Start();
         }
 
@@ -80,7 +80,7 @@ namespace ClaudeBridge
                 }
                 catch (Exception)
                 {
-                    // el listener se detuvo (Dispose) o el proceso esta cerrando
+                    // the listener was stopped (Dispose) or the process is closing
                     break;
                 }
 
@@ -90,25 +90,25 @@ namespace ClaudeBridge
                 }
                 catch (Exception)
                 {
-                    // un request individual roto no debe tirar abajo el hilo del servidor
+                    // a single broken request must not bring down the server thread
                 }
             }
         }
 
         private void HandleRequest(HttpListenerContext context)
         {
-            // /api/* es la API REST (ver RestRouter) - se chequea antes que
-            // nada porque usa todos los verbos, incluido GET.
+            // /api/* is the REST API (see RestRouter) - it is checked before
+            // anything else because it uses every verb, GET included.
             if (RestRouter.IsApiPath(context.Request.Url.AbsolutePath))
             {
                 HandleRest(context);
                 return;
             }
 
-            // GET sirve la pagina del afinador de capas y los PNG que vuelca
-            // export_room_assets - separado del protocolo JSON de accion/args
-            // que usan POST, y sin CORS porque todo queda en el mismo origen
-            // (la pagina se abre desde este mismo bridge).
+            // GET serves the layer tuner page and the PNGs dumped by
+            // export_room_assets - kept apart from the action/args JSON
+            // protocol that POST uses, and without CORS because everything
+            // stays on the same origin (the page is opened from this bridge).
             if (context.Request.HttpMethod == "GET")
             {
                 HandleGet(context);
@@ -170,9 +170,9 @@ namespace ClaudeBridge
             context.Response.OutputStream.Close();
         }
 
-        // A diferencia del RPC (que siempre responde 200/400 con {"ok":...}),
-        // REST usa el status HTTP como senal principal y devuelve el recurso
-        // directamente en el body (o {"error": "..."} si algo fallo).
+        // Unlike the RPC (which always answers 200/400 with {"ok":...}), REST
+        // uses the HTTP status as the main signal and returns the resource
+        // directly in the body (or {"error": "..."} if something failed).
         private void HandleRest(HttpListenerContext context)
         {
             AuthResult auth = Authenticate(context);
@@ -182,8 +182,8 @@ namespace ClaudeBridge
                 return;
             }
 
-            // En REST el verbo ya dice si el request muta algo, no hace falta
-            // mirar la ruta: GET lee, todo lo demas escribe.
+            // In REST the verb already says whether the request mutates
+            // anything, no need to look at the path: GET reads, the rest writes.
             if (!auth.CanWrite && !string.Equals(context.Request.HttpMethod, "GET", StringComparison.OrdinalIgnoreCase))
             {
                 RejectForbidden(context, context.Request.HttpMethod + " modifica el proyecto.");
@@ -253,10 +253,10 @@ namespace ClaudeBridge
             }
         }
 
-        // "relative" viene de la URL (despues de /assets/), asi que puede traer
-        // cualquier cosa - se resuelve contra la raiz de export y se verifica
-        // que el resultado siga adentro antes de leerlo, para no servir
-        // archivos arbitrarios del disco via "../../".
+        // "relative" comes from the URL (after /assets/), so it can carry
+        // anything - it is resolved against the export root and the result is
+        // checked to still be inside it before reading, so that arbitrary
+        // files on disk cannot be served via "../../".
         private void ServeAsset(HttpListenerContext context, string relative)
         {
             string root = Path.GetFullPath(_handler.GetExportRoot());
@@ -273,15 +273,15 @@ namespace ClaudeBridge
             WriteResponse(context, 200, contentType, bytes);
         }
 
-        // Sin token configurado ("Requerir token" apagado, el default), no se
-        // exige nada - mismo comportamiento de siempre. Con el requisito
-        // activo, acepta el token por header ("Authorization: Bearer X",
-        // para el protocolo JSON) o por query string ("?token=X", para poder
-        // abrir la pagina del afinador pegando la URL en el navegador; su JS
-        // reenvia ese mismo token como header en sus propios fetch).
-        // Resultado de autenticar un request. Key en null con Allowed=true
-        // significa "no hace falta token" (RequireToken apagado): en ese caso
-        // se permite todo, igual que antes de existir las claves.
+        // With no token configured ("Require token" off, the default), nothing
+        // is demanded - the same behaviour as always. With the requirement
+        // active, it accepts the token via header ("Authorization: Bearer X",
+        // for the JSON protocol) or via query string ("?token=X", so the tuner
+        // page can be opened by pasting the URL in the browser; its JS resends
+        // that same token as a header in its own fetch calls).
+        // Result of authenticating a request. Key null with Allowed=true means
+        // "no token needed" (RequireToken off): in that case everything is
+        // allowed, just like before the keys existed.
         private class AuthResult
         {
             public bool Allowed;
@@ -291,10 +291,10 @@ namespace ClaudeBridge
             public bool CanWrite { get { return Key != null && Key.CanWrite; } }
         }
 
-        // Sin claves creadas el bridge no responde nada: es la unica forma de
-        // que quede abierto por accidente. Se destraba creando una clave desde
-        // el panel ClaudeBridge del Editor (no via HTTP, asi que no hay
-        // bootstrap circular).
+        // With no keys created the bridge answers nothing: it is the only way
+        // to keep it from being left open by accident. It is unlocked by
+        // creating a key from the Editor's REST API panel (not over HTTP,
+        // so there is no circular bootstrap).
         private AuthResult Authenticate(HttpListenerContext context)
         {
             if (!_tokenStore.HasKeys)
@@ -310,18 +310,18 @@ namespace ClaudeBridge
             if (!string.IsNullOrEmpty(header) && header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
                 candidate = header.Substring("Bearer ".Length).Trim();
             else
-                // Los GET de imagenes/pagina se piden desde <img src>/<script>,
-                // donde no se pueden mandar headers - por eso tambien se acepta
-                // el token en la query string.
+                // The image/page GETs are requested from <img src>/<script>,
+                // where headers cannot be sent - that is why the token is also
+                // accepted in the query string.
                 candidate = context.Request.QueryString["token"];
 
             ApiKey key = _tokenStore.Match(candidate);
             return new AuthResult { Allowed = key != null, Key = key };
         }
 
-        // reason permite distinguir "no hay ninguna clave creada, el bridge
-        // esta cerrado" (con las instrucciones para destrabarlo) de "mandaste
-        // una clave que no sirve" - los dos son 401, pero se arreglan distinto.
+        // reason makes it possible to tell "there is no key created at all, the
+        // bridge is closed" (with the instructions to unlock it) apart from
+        // "you sent a key that is no good" - both are 401, but fixed differently.
         private void RejectUnauthorized(HttpListenerContext context, string reason = null)
         {
             byte[] buffer = Encoding.UTF8.GetBytes(
@@ -337,9 +337,9 @@ namespace ClaudeBridge
             context.Response.OutputStream.Close();
         }
 
-        // 403, no 401: la clave es valida, lo que falta es permiso. Mezclarlos
-        // haria que un cliente reintente pidiendo credenciales cuando el
-        // problema es otro.
+        // 403, not 401: the key is valid, what is missing is permission. Mixing
+        // them up would make a client retry asking for credentials when the
+        // problem is a different one.
         private void RejectForbidden(HttpListenerContext context, string detail)
         {
             byte[] buffer = Encoding.UTF8.GetBytes(
@@ -355,19 +355,19 @@ namespace ClaudeBridge
             context.Response.OutputStream.Close();
         }
 
-        // Clasificacion de las acciones del RPC viejo. En REST alcanza con el
-        // verbo (GET = lectura), pero el RPC mete todo en un POST, asi que hay
-        // que mirar el nombre. Default: si una accion no esta listada aca se
-        // trata como escritura - una accion nueva sin clasificar deberia fallar
-        // del lado restrictivo, no quedar abierta por olvido.
+        // Classification of the old RPC actions. In REST the verb is enough
+        // (GET = read), but the RPC puts everything in a POST, so the name has
+        // to be looked at. Default: if an action is not listed here it is
+        // treated as a write - a new unclassified action should fail on the
+        // restrictive side, not be left open by oversight.
         private static readonly HashSet<string> ReadOnlyActions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "ping",
             "list_characters", "list_sprites", "get_sprite_info",
             "list_scripts", "list_rooms", "get_room_details",
-            // load_room cambia que room tiene abierta el Editor, pero no
-            // modifica el juego - y es necesaria para poder leer una room
-            // puntual, asi que cuenta como lectura.
+            // load_room changes which room the Editor has open, but does not
+            // modify the game - and it is needed in order to read one specific
+            // room, so it counts as a read.
             "load_room",
             "generic_get"
         };

@@ -4,17 +4,17 @@ using System.Linq;
 using System.Reflection;
 using AGS.Types;
 
-namespace ClaudeBridge
+namespace AgsRestApi
 {
-    // Puente por reflection hacia las clases internas del namespace AGS.Editor
-    // (viven adentro de AGSEditor.exe, no son parte de AGS.Types que es lo unico
-    // que referenciamos en tiempo de compilacion). No hay API publica para crear
-    // una room nueva (no existe un IGame.CreateNewRoom() como si existe
-    // CreateNewView()), asi que esto reproduce a mano lo que hace
-    // RoomsComponent.CreateNewRoom() en el Editor real, llamando al mismo
-    // NativeProxy que usa el Editor para no reinventar el formato binario del
-    // .crm. Fragil por naturaleza: si una versión futura de AGS renombra estos
-    // miembros, esto deja de funcionar (fallo explicito, no silencioso).
+    // Reflection bridge into the internal classes of the AGS.Editor namespace
+    // (they live inside AGSEditor.exe, they are not part of AGS.Types, which is
+    // the only thing we reference at compile time). There is no public API to
+    // create a new room (there is no IGame.CreateNewRoom() the way there is a
+    // CreateNewView()), so this reproduces by hand what
+    // RoomsComponent.CreateNewRoom() does in the real Editor, calling the same
+    // NativeProxy the Editor uses so we do not reinvent the binary format of
+    // the .crm. Fragile by nature: if a future version of AGS renames these
+    // members, this stops working (an explicit failure, not a silent one).
     internal static class NativeInterop
     {
         private static Assembly _editorAssembly;
@@ -47,10 +47,10 @@ namespace ClaudeBridge
             return instanceProp.GetValue(null, null);
         }
 
-        // Escribe el .crm en blanco para una room nueva, exactamente como lo hace
-        // RoomsComponent.CreateNewRoom() para el caso "sin template" (Factory.
-        // NativeProxy.SaveDefaultRoom(room)). El objeto Room debe venir ya
-        // poblado (ver Commands.CreateRoom).
+        // Writes the blank .crm for a new room, exactly the way
+        // RoomsComponent.CreateNewRoom() does it for the "no template" case
+        // (Factory.NativeProxy.SaveDefaultRoom(room)). The Room object must
+        // already come populated (see Commands.CreateRoom).
         public static void SaveDefaultRoom(Room room)
         {
             object nativeProxy = GetNativeProxyInstance();
@@ -61,16 +61,16 @@ namespace ClaudeBridge
             method.Invoke(nativeProxy, new object[] { room });
         }
 
-        // Intenta forzar el guardado del juego (Game.agf + lo que corresponda),
-        // igual que Ctrl+S en el Editor. Best-effort: si no se encuentra el
-        // camino interno, el llamador debe avisarle al usuario que guarde a mano.
+        // Tries to force a save of the game (Game.agf + whatever else applies),
+        // just like Ctrl+S in the Editor. Best-effort: if the internal path is
+        // not found, the caller must tell the user to save by hand.
         public static bool TrySaveGame(IAGSEditor editor)
         {
             try
             {
-                // AGSEditorController (lo que en verdad implementa IAGSEditor) tiene
-                // un campo/propiedad interna que apunta al AGSEditor real, que es
-                // quien tiene el metodo publico SaveGameFiles().
+                // AGSEditorController (what actually implements IAGSEditor) has
+                // an internal field/property pointing at the real AGSEditor,
+                // which is the one with the public SaveGameFiles() method.
                 object controller = editor;
                 Type controllerType = controller.GetType();
 
@@ -91,14 +91,14 @@ namespace ClaudeBridge
             }
         }
 
-        // GetSpriteBitmap/GetRoomBackgroundForPreview SI son publicos en
-        // NativeProxy (a diferencia de SaveDefaultRoom/SaveGameFiles) - la unica
-        // razon para usar reflection ac es que AGS.Editor.NativeProxy vive en
-        // AGSEditor.exe, ensamblado que no referenciamos en tiempo de
-        // compilacion (solo AGS.Types). Sirven para exportar a PNG lo que la
-        // API publica de AGS.Types no expone en ningun otro lado (confirmado
-        // contra el codigo fuente real, ver ags-editor-claude-bridge en
-        // memoria): ni Sprite ni RoomObject tienen un Bitmap accesible.
+        // GetSpriteBitmap/GetRoomBackgroundForPreview ARE public on
+        // NativeProxy (unlike SaveDefaultRoom/SaveGameFiles) - the only reason
+        // to use reflection here is that AGS.Editor.NativeProxy lives in
+        // AGSEditor.exe, an assembly we do not reference at compile time (only
+        // AGS.Types). They are used to export to PNG what the public AGS.Types
+        // API does not expose anywhere else (confirmed against the real source
+        // code, not assumed): neither Sprite nor RoomObject has an accessible
+        // Bitmap.
         public static Bitmap GetSpriteBitmap(int spriteNumber)
         {
             object nativeProxy = GetNativeProxyInstance();
@@ -119,10 +119,10 @@ namespace ClaudeBridge
             return (Bitmap)method.Invoke(nativeProxy, new object[] { room, backgroundNumber });
         }
 
-        // "Gets current Room's background in its native colour depth" (doc del
-        // metodo real) - a diferencia de GetRoomBackgroundForPreview, que es
-        // explicitamente "para preview" y podria aplicar algun ajuste (no
-        // confirmado cual) que lo haga divergir de lo que se ve en el Editor.
+        // "Gets current Room's background in its native colour depth" (doc of
+        // the real method) - unlike GetRoomBackgroundForPreview, which is
+        // explicitly "for preview" and could apply some adjustment (not
+        // confirmed which) that makes it diverge from what the Editor shows.
         public static Bitmap ExportRoomBackground(Room room, int backgroundNumber)
         {
             object nativeProxy = GetNativeProxyInstance();
@@ -133,9 +133,9 @@ namespace ClaudeBridge
             return (Bitmap)method.Invoke(nativeProxy, new object[] { room, backgroundNumber });
         }
 
-        // Busca, entre campos y propiedades (publicos o no) del objeto dado, el
-        // primero cuyo tipo se llame como se pide (sin namespace o con el
-        // namespace completo AGS.Editor.X).
+        // Looks, among the fields and properties (public or not) of the given
+        // object, for the first one whose type is named as requested (without
+        // namespace or with the full AGS.Editor.X namespace).
         private static object FindMemberOfType(object instance, Type type, string typeName)
         {
             const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
@@ -157,10 +157,11 @@ namespace ClaudeBridge
             return null;
         }
 
-        // Intenta refrescar el arbol del proyecto para el componente de Rooms,
-        // asi la room nueva aparece sin tener que cerrar y reabrir el juego.
-        // Best-effort: si RoomsComponent no se puede castear a IEditorComponent
-        // por algun cambio de version, no rompe el resto de la operacion.
+        // Tries to refresh the project tree for the Rooms component, so the
+        // new room shows up without having to close and reopen the game.
+        // Best-effort: if RoomsComponent cannot be cast to IEditorComponent
+        // because of some version change, it does not break the rest of the
+        // operation.
         public static void TryRefreshRoomsTree(IAGSEditor editor)
         {
             try

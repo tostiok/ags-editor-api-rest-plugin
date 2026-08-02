@@ -9,12 +9,12 @@ using System.Reflection;
 using System.Text.RegularExpressions;
 using AGS.Types;
 
-namespace ClaudeBridge
+namespace AgsRestApi
 {
-    // Cada metodo publico recibe los args ya deserializados de JSON (Dictionary
-    //<string, object> con string/double/bool/null/List<object>/Dictionary anidados,
-    // que es como los devuelve JavaScriptSerializer) y devuelve un objeto que
-    // BridgeServer vuelve a serializar a JSON.
+    // Every public method receives the args already deserialized from JSON
+    //(Dictionary<string, object> with nested string/double/bool/null/List<object>/
+    // Dictionary, which is how JavaScriptSerializer returns them) and returns an
+    // object that RestApiServer serializes back to JSON.
     internal class CommandHandler
     {
         private readonly IAGSEditor _editor;
@@ -24,26 +24,26 @@ namespace ClaudeBridge
             _editor = editor;
         }
 
-        // FilesAddedOrRemoved es publica en AGS.Types.Game (no hace falta
-        // reflection): "If this is set, then the editor is more forceful about
-        // making the user save the game on exit." El Editor la usa el mismo en
-        // RoomsComponent.CreateNewRoom() despues de agregar una room. Todas las
-        // mutaciones del bridge la marcan: pasan por Add/Remove/setters
-        // directos sobre las listas de IGame, no por el camino normal de la UI
-        // del Editor, asi que sin esto el Editor puede no darse cuenta de que
-        // hay algo para guardar y descartarlo en silencio al cerrar.
+        // FilesAddedOrRemoved is public in AGS.Types.Game (no reflection
+        // needed): "If this is set, then the editor is more forceful about
+        // making the user save the game on exit." The Editor itself uses it in
+        // RoomsComponent.CreateNewRoom() after adding a room. Every mutation in
+        // the bridge sets it: they go through Add/Remove/direct setters on the
+        // IGame lists, not through the Editor's normal UI path, so without this
+        // the Editor may not realize there is something to save and silently
+        // discard it on exit.
         private void MarkModified()
         {
             Game game = _editor.CurrentGame as Game;
             if (game != null) game.FilesAddedOrRemoved = true;
         }
 
-        // Usado por BridgeServer para servir los assets exportados via GET
-        // /assets/... sin que ese servidor tenga que conocer el layout interno
-        // del juego.
+        // Used by RestApiServer to serve the exported assets via GET
+        // /assets/... without that server having to know the game's internal
+        // layout.
         public string GetExportRoot()
         {
-            return Path.Combine(_editor.CurrentGame.DirectoryPath, "_ClaudeBridgeExport");
+            return Path.Combine(_editor.CurrentGame.DirectoryPath, "_RestApiExport");
         }
 
         public object Dispatch(string action, Dictionary<string, object> args)
@@ -84,7 +84,7 @@ namespace ClaudeBridge
         }
 
         // ---------------------------------------------------------------
-        // Diagnostico
+        // Diagnostics
         // ---------------------------------------------------------------
 
         private object Ping()
@@ -101,7 +101,7 @@ namespace ClaudeBridge
         }
 
         // ---------------------------------------------------------------
-        // Personajes
+        // Characters
         // ---------------------------------------------------------------
 
         private object ListCharacters()
@@ -128,8 +128,8 @@ namespace ClaudeBridge
                 throw new InvalidOperationException("Ya existe un personaje con ScriptName '" + scriptName + "'.");
 
             Character character = new Character();
-            // Los IDs los asigna el Editor de forma secuencial; replicamos ese
-            // criterio (no hay un metodo publico "next free ID").
+            // The Editor assigns IDs sequentially; we replicate that criterion
+            // (there is no public "next free ID" method).
             character.ID = characters.Count == 0 ? 0 : characters.Max(c => c.ID) + 1;
             character.ScriptName = scriptName;
             character.RealName = GetString(args, "realName", scriptName);
@@ -233,8 +233,8 @@ namespace ClaudeBridge
                 { "height", sprite.Height },
                 { "alphaChannel", sprite.AlphaChannel },
                 { "importAlphaChannel", sprite.ImportAlphaChannel },
-                // Solo el nombre de la carpeta inmediata que lo contiene, no el path
-                // completo (para eso usar list_sprites, que arma el path recursivamente).
+                // Only the name of the immediate folder that contains it, not the full
+                // path (for that use list_sprites, which builds the path recursively).
                 { "folderName", folder != null ? folder.Name : null }
             };
         }
@@ -308,16 +308,16 @@ namespace ClaudeBridge
         // Views (loops/frames)
         // ---------------------------------------------------------------
 
-        // Reemplaza por completo los frames de un loop de una View (ID de la
-        // View + ID del loop). Si el loop todavia no existe, se crea con
-        // View.AddNewLoop() (que asigna el siguiente ID secuencial) las veces
-        // que haga falta - AGS espera loops con ID contiguos desde 0 (por
-        // ejemplo, para habilitar diagonal loops via Character.DiagonalLoops
-        // hacen falta los 8: agregar solo el 5/7 sin el 4/6 deja huecos).
-        // Cada elemento de "frames" es {"spriteNumber": N, "delay": 0,
-        // "flipped": false, "sound": 0} - solo "spriteNumber" es obligatorio.
-        // El ID de cada ViewFrame se reasigna secuencialmente (0..N-1) segun
-        // el orden de la lista.
+        // Completely replaces the frames of a View's loop (View ID + loop ID).
+        // If the loop does not exist yet, it is created with View.AddNewLoop()
+        // (which assigns the next sequential ID) as many times as needed - AGS
+        // expects loops with contiguous IDs starting at 0 (for example, to
+        // enable diagonal loops via Character.DiagonalLoops all 8 are needed:
+        // adding only 5/7 without 4/6 leaves holes).
+        // Each element of "frames" is {"spriteNumber": N, "delay": 0,
+        // "flipped": false, "sound": 0} - only "spriteNumber" is mandatory.
+        // The ID of each ViewFrame is reassigned sequentially (0..N-1)
+        // following the order of the list.
         private object SetViewLoopFrames(Dictionary<string, object> args)
         {
             int viewId = RequireInt(args, "viewId");
@@ -353,14 +353,14 @@ namespace ClaudeBridge
         }
 
         // ---------------------------------------------------------------
-        // Modulos de script (.asc/.ash) del proyecto
+        // Script modules (.asc/.ash) of the project
         // ---------------------------------------------------------------
 
-        // El orden de este arbol importa en runtime: ver ags-pipeline-gotchas en
-        // memoria. Un modulo nuevo insertado en la posicion 0 no ve las APIs de
-        // ningun otro modulo y pierde cualquier pelea por una propiedad
-        // compartida con los que estan mas abajo en el arbol. Por eso AddAt usa
-        // -1 (= al final) como default en vez de insertar al principio.
+        // The order of this tree matters at runtime: see ags-pipeline-gotchas in
+        // memory. A new module inserted at position 0 does not see the APIs of
+        // any other module and loses any fight over a shared property against
+        // the ones further down the tree. That is why AddAt uses -1 (= at the
+        // end) as the default instead of inserting at the beginning.
 
         private object ListScripts()
         {
@@ -380,12 +380,12 @@ namespace ClaudeBridge
             return result;
         }
 
-        // Registra un .asc/.ash que YA esta en disco (en la carpeta del juego)
-        // como modulo del proyecto, sin pasar por "Add Existing Item" a mano en
-        // el Editor. "name" es el nombre sin extension (ej. "CL_Shadow" para
-        // CL_Shadow.asc/CL_Shadow.ash). "index": -1 (default) = al final del
-        // arbol; 0 = al principio (evitar salvo que sepas lo que haces, ver
-        // arriba).
+        // Registers a .asc/.ash that is ALREADY on disk (in the game folder) as
+        // a project module, without going through "Add Existing Item" by hand
+        // in the Editor. "name" is the name without extension (e.g. "CL_Shadow"
+        // for CL_Shadow.asc/CL_Shadow.ash). "index": -1 (default) = at the end
+        // of the tree; 0 = at the beginning (avoid unless you know what you are
+        // doing, see above).
         private object AddScript(Dictionary<string, object> args)
         {
             string name = RequireString(args, "name");
@@ -413,10 +413,11 @@ namespace ClaudeBridge
             return new Dictionary<string, object> { { "name", name }, { "index", index == -1 ? scripts.Count - 1 : index } };
         }
 
-        // Saca un modulo YA registrado del proyecto (de la lista que usa el
-        // compilador). NO borra el .asc/.ash del disco - solo lo desregistra,
-        // igual que delete_character/delete_sprite no tocan archivos. Se puede
-        // volver a agregar despues con add_script sin perder nada.
+        // Removes an ALREADY registered module from the project (from the list
+        // the compiler uses). It does NOT delete the .asc/.ash from disk - it
+        // only unregisters it, just like delete_character/delete_sprite do not
+        // touch files. It can be added back later with add_script without
+        // losing anything.
         private object RemoveScript(Dictionary<string, object> args)
         {
             string name = RequireString(args, "name");
@@ -432,9 +433,9 @@ namespace ClaudeBridge
             return new Dictionary<string, object> { { "name", name }, { "removed", true } };
         }
 
-        // Mueve un modulo YA registrado a una posicion absoluta del arbol.
-        // "index" se evalua DESPUES de sacarlo de su posicion vieja: 0 = primero,
-        // -1 = al final (recomendado, ver nota arriba de esta seccion).
+        // Moves an ALREADY registered module to an absolute position in the tree.
+        // "index" is evaluated AFTER removing it from its old position: 0 =
+        // first, -1 = at the end (recommended, see the note above this section).
         private object ReorderScript(Dictionary<string, object> args)
         {
             string name = RequireString(args, "name");
@@ -453,7 +454,7 @@ namespace ClaudeBridge
         }
 
         // ---------------------------------------------------------------
-        // Rooms existentes
+        // Existing rooms
         // ---------------------------------------------------------------
 
         private object ListRooms()
@@ -479,9 +480,9 @@ namespace ClaudeBridge
             if (room == null)
                 throw new InvalidOperationException("No hay ninguna room cargada. Llama a load_room primero.");
 
-            // Incluye TODOS los slots (hasta Room.MAX_HOTSPOTS/MAX_REGIONS), no solo
-            // los que estan realmente dibujados en la sala - los no usados aparecen
-            // con sus valores default (nombre vacio, tinte apagado, etc.).
+            // Includes ALL slots (up to Room.MAX_HOTSPOTS/MAX_REGIONS), not only the
+            // ones actually drawn in the room - the unused ones show up with their
+            // default values (empty name, tint disabled, etc.).
             return new Dictionary<string, object>
             {
                 { "roomNumber", room.Number },
@@ -517,30 +518,31 @@ namespace ClaudeBridge
                         { "visible", o.Visible },
                         { "pxPos", GetCustomProperty(o.Properties, "PxPos") },
                         { "pyPos", GetCustomProperty(o.Properties, "PyPos") },
-                        // El orden de dibujado real de AGS lo decide esto, no el
-                        // orden de esta lista: BaselineOverridden==false usa StartY
-                        // como baseline. OJO: EffectiveBaseline es un campo aparte
-                        // que el Editor puede no mantener sincronizado (probado por
-                        // reflection contra el AGS.Types.dll real del proyecto, no
-                        // contra el codigo de GitHub - que es de otra version) - por
-                        // eso mandamos el Baseline crudo, no EffectiveBaseline.
+                        // AGS's real draw order is decided by this, not by the
+                        // order of this list: BaselineOverridden==false uses StartY
+                        // as the baseline. WATCH OUT: EffectiveBaseline is a
+                        // separate field that the Editor may not keep in sync
+                        // (tested by reflection against the project's real
+                        // AGS.Types.dll, not against the GitHub code - which is
+                        // from another version) - that is why we send the raw
+                        // Baseline, not EffectiveBaseline.
                         { "baseline", o.Baseline },
                         { "baselineOverridden", o.BaselineOverridden }
                     }).ToList() }
             };
         }
 
-        // Devuelve el valor de una custom property como string, o null si el
-        // objeto no la tiene definida (el indexador de CustomProperties tira
-        // KeyNotFoundException si se le pide una clave inexistente).
+        // Returns the value of a custom property as a string, or null if the
+        // object does not have it defined (the CustomProperties indexer throws
+        // KeyNotFoundException when asked for a nonexistent key).
         private static string GetCustomProperty(CustomProperties properties, string name)
         {
             CustomProperty prop;
             return properties.PropertyValues.TryGetValue(name, out prop) ? prop.Value : null;
         }
 
-        // Crea o actualiza una custom property (mismo motivo que GetCustomProperty:
-        // el indexador no tiene setter y tira si la clave no existe todavia).
+        // Creates or updates a custom property (same reason as GetCustomProperty:
+        // the indexer has no setter and throws if the key does not exist yet).
         private static void SetCustomProperty(CustomProperties properties, string name, string value)
         {
             if (properties.PropertyValues.ContainsKey(name))
@@ -586,9 +588,9 @@ namespace ClaudeBridge
             return new Dictionary<string, object> { { "regionId", regionId } };
         }
 
-        // "pxPos"/"pyPos" son las custom properties que usa el modulo rellax
-        // (ver docs/parallax-tuner-brief.md) - se guardan como string igual que
-        // el resto de las custom properties de AGS.
+        // "pxPos"/"pyPos" are the custom properties used by the rellax module
+        // (see docs/parallax-tuner-brief.md) - they are stored as strings just
+        // like the rest of the AGS custom properties.
         private object EditRoomObject(Dictionary<string, object> args)
         {
             ILoadedRoom room = RequireCurrentRoom(args);
@@ -601,10 +603,10 @@ namespace ClaudeBridge
             if (args.ContainsKey("visible")) obj.Visible = GetBool(args, "visible", obj.Visible);
             if (args.ContainsKey("pxPos")) SetCustomProperty(obj.Properties, "PxPos", GetInt(args, "pxPos", 0).ToString());
             if (args.ContainsKey("pyPos")) SetCustomProperty(obj.Properties, "PyPos", GetInt(args, "pyPos", 0).ToString());
-            // BaselineOverridden es un flag independiente en esta version (no
-            // derivado de Baseline>0 como en el codigo de GitHub de otra
-            // version) - si se manda un baseline explicito, es porque se
-            // quiere pinnear, asi que hay que prender el flag a mano.
+            // BaselineOverridden is an independent flag in this version (not
+            // derived from Baseline>0 like in the GitHub code of another
+            // version) - if an explicit baseline is sent, it is because it is
+            // meant to be pinned, so the flag has to be turned on by hand.
             if (args.ContainsKey("baseline"))
             {
                 obj.Baseline = GetInt(args, "baseline", obj.Baseline);
@@ -616,17 +618,17 @@ namespace ClaudeBridge
             return new Dictionary<string, object> { { "objectId", objectId } };
         }
 
-        // Vuelca a PNG el background y los sprites de los objetos de la room
-        // cargada, para que una herramienta externa (fuera del Editor) los
-        // pueda usar sin tener que reimplementar el renderizado de AGS.
-        // Ni Sprite ni RoomObject exponen un Bitmap por API publica - ver
-        // NativeInterop para el porque de la reflection ac.
+        // Dumps to PNG the background and the sprites of the objects of the
+        // loaded room, so an external tool (outside the Editor) can use them
+        // without having to reimplement AGS's rendering.
+        // Neither Sprite nor RoomObject expose a Bitmap through public API -
+        // see NativeInterop for the why of the reflection here.
         private object ExportRoomAssets(Dictionary<string, object> args)
         {
             ILoadedRoom room = RequireCurrentRoom(args);
-            // Relativo a GetExportRoot() (que ya apunta a _ClaudeBridgeExport),
-            // no al gameDir - tiene que quedar consistente con como
-            // BridgeServer.ServeAsset resuelve "/assets/<relativeDir>/...".
+            // Relative to GetExportRoot() (which already points at
+            // _RestApiExport), not to gameDir - it has to stay consistent with
+            // how RestApiServer.ServeAsset resolves "/assets/<relativeDir>/...".
             string relativeDir = "room" + room.Number;
             string exportDir = Path.Combine(GetExportRoot(), relativeDir);
             Directory.CreateDirectory(exportDir);
@@ -679,7 +681,7 @@ namespace ClaudeBridge
         }
 
         // ---------------------------------------------------------------
-        // Rooms nuevas (EXPERIMENTAL: via reflection, ver NativeInterop)
+        // New rooms (EXPERIMENTAL: via reflection, see NativeInterop)
         // ---------------------------------------------------------------
 
         private object CreateRoom(Dictionary<string, object> args)
@@ -690,8 +692,8 @@ namespace ClaudeBridge
             if (UnloadedRoom.DoRoomFilesExist(roomNumber))
                 throw new InvalidOperationException("Ya hay archivos room" + roomNumber + ".* en el disco. Borralos a mano si de verdad queres reusar el numero.");
 
-            // Replica CreateEmptyRoom() de RoomsComponent.cs (adventuregamestudio/ags),
-            // usando solo API publica.
+            // Replicates CreateEmptyRoom() from RoomsComponent.cs (adventuregamestudio/ags),
+            // using only public API.
             Settings settings = _editor.CurrentGame.Settings;
             Room room = new Room(roomNumber);
             room.GameID = settings.UniqueID;
@@ -706,8 +708,8 @@ namespace ClaudeBridge
             foreach (var hotspot in room.Hotspots) hotspot.Interactions.ScriptModule = room.Interactions.ScriptModule;
             foreach (var region in room.Regions) region.Interactions.ScriptModule = room.Interactions.ScriptModule;
 
-            // Unico paso que de verdad escribe el binario .crm: el mismo
-            // NativeProxy que usa el Editor (por reflection, no hay API publica).
+            // The only step that really writes the .crm binary: the same
+            // NativeProxy the Editor uses (by reflection, there is no public API).
             NativeInterop.SaveDefaultRoom(room);
 
             UnloadedRoom newRoom = new UnloadedRoom(roomNumber);
@@ -740,35 +742,35 @@ namespace ClaudeBridge
         }
 
         // ---------------------------------------------------------------
-        // Generico (reflection sobre el grafo de AGS.Types, partiendo de
-        // CurrentGame) - complementa las acciones puntuales de arriba para
-        // lo que no tiene una accion dedicada todavia (GUIs, Dialogs,
-        // Fonts, etc.). Sintaxis de "path":
+        // Generic (reflection over the AGS.Types graph, starting from
+        // CurrentGame) - complements the specific actions above for what
+        // does not have a dedicated action yet (GUIs, Dialogs, Fonts,
+        // etc.). Syntax of "path":
         //
-        //   segmento ::= nombre ( "(" args ")" )? ( "[" selector "]" )?
-        //   path     ::= segmento ("." segmento)*
+        //   segment ::= name ( "(" args ")" )? ( "[" selector "]" )?
+        //   path    ::= segment ("." segment)*
         //
-        // "nombre" es una propiedad/campo o metodo publico (reflection,
-        // case-insensitive), resuelto empezando desde CurrentGame. Un
-        // "selector" es un indice numerico ("3") o una busqueda
-        // "clave=valor" sobre una coleccion (ej. "id=12",
-        // "scriptName=cTosti"). Args de metodo/selector aceptan numeros,
-        // true/false, null, "strings" con comillas, o palabras sueltas
-        // (se toman como string). Ejemplos:
+        // "name" is a public property/field or method (reflection,
+        // case-insensitive), resolved starting from CurrentGame. A
+        // "selector" is a numeric index ("3") or a "key=value" lookup
+        // over a collection (e.g. "id=12", "scriptName=cTosti").
+        // Method/selector args accept numbers, true/false, null, quoted
+        // "strings", or bare words (taken as string). Examples:
         //
         //   generic_get  {"path": "Views.FindViewByID(12,true).Loops[3].RunNextLoop"}
         //   generic_set  {"path": "Characters[scriptName=cTosti].DiagonalLoops", "value": true}
         //   generic_call {"path": "Views.FindViewByID(12,true)", "method": "AddNewLoop"}
         //
-        // Por seguridad, generic_call solo invoca metodos declarados en
-        // AGS.Types o System.Collections* (nunca IO/reflection del resto
-        // del framework, aunque fueran alcanzables por una propiedad rara).
-        // No soporta escribir sobre un elemento indexado directamente (el
-        // ultimo segmento de un "set" tiene que ser una propiedad simple,
-        // sin "(" ni "[" - para eso ya esta set_view_loop_frames).
+        // For safety, generic_call only invokes methods declared in
+        // AGS.Types or System.Collections* (never IO/reflection from the
+        // rest of the framework, even if they were reachable through some
+        // odd property). It does not support writing over an indexed
+        // element directly (the last segment of a "set" has to be a simple
+        // property, without "(" or "[" - set_view_loop_frames already
+        // covers that).
         //
-        // Ojo: el path se separa por "." sin escapar - un string literal
-        // que contenga un punto (ej. un path de Windows) rompe el parser.
+        // Watch out: the path is split by "." without escaping - a string
+        // literal containing a dot (e.g. a Windows path) breaks the parser.
         // ---------------------------------------------------------------
 
         private static readonly Regex PathSegmentRegex = new Regex(
@@ -969,11 +971,11 @@ namespace ClaudeBridge
             return Convert.ChangeType(raw, targetType);
         }
 
-        // Serializa un valor arbitrario para la respuesta JSON: primitivos
-        // tal cual, enums como string, colecciones como lista (recursivo),
-        // y objetos de AGS.Types como un dict con sus propiedades escalares
-        // de primer nivel (sin recursar en sub-objetos complejos, para no
-        // volcar el grafo entero ni loopear).
+        // Serializes an arbitrary value for the JSON response: primitives
+        // as they are, enums as string, collections as a list (recursive),
+        // and AGS.Types objects as a dict with their first-level scalar
+        // properties (without recursing into complex sub-objects, so as not
+        // to dump the whole graph nor loop).
         private static object DescribeValue(object value)
         {
             if (value == null) return null;
@@ -1009,7 +1011,7 @@ namespace ClaudeBridge
         }
 
         // ---------------------------------------------------------------
-        // Helpers de args
+        // Args helpers
         // ---------------------------------------------------------------
 
         private static string RequireString(Dictionary<string, object> args, string key)
@@ -1048,9 +1050,9 @@ namespace ClaudeBridge
             return Convert.ToBoolean(value);
         }
 
-        // JavaScriptSerializer.DeserializeObject representa un array JSON como
-        // ArrayList (no List<object>) - se acepta cualquier IEnumerable no-string
-        // en vez de asumir el tipo concreto.
+        // JavaScriptSerializer.DeserializeObject represents a JSON array as an
+        // ArrayList (not List<object>) - any non-string IEnumerable is accepted
+        // instead of assuming the concrete type.
         private static List<object> RequireList(Dictionary<string, object> args, string key)
         {
             object value;

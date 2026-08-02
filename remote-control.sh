@@ -7,7 +7,7 @@
 #
 # Soporta varias instancias del Editor abiertas a la vez (cada una con su
 # propio proyecto): antes de cerrar, toma una foto de que proyecto tiene
-# cargado cada una (via el registro de ClaudeBridge/instances) y al reabrir
+# cargado cada una (via el registro de AgsRestApi/instances) y al reabrir
 # restaura cada uno con su proyecto original.
 #
 # Uso:
@@ -23,11 +23,11 @@ EDITOR_DIR_WIN='C:\Program Files (x86)\Adventure Game Studio 3.6.2'
 EDITOR_DIR_MNT="$SSHFS_ROOT/C:/Program Files (x86)/Adventure Game Studio 3.6.2"
 EDITOR_EXE_WIN="$EDITOR_DIR_WIN\\AGSEditor.exe"
 DEFAULT_GAME_AGF_WIN='C:\Users\lisan\OneDrive\Documentos\Adventure Game Studio\tosti-aventura\Game.agf'
-INSTANCES_MNT="$SSHFS_ROOT/C:/Users/lisan/AppData/Local/Temp/ClaudeBridge/instances"
+INSTANCES_MNT="$SSHFS_ROOT/C:/Users/lisan/AppData/Local/Temp/AgsRestApi/instances"
 
 ssh_cmd() { ssh "$SSH_HOST" "$@"; }
 
-CONFIG_MNT="$SSHFS_ROOT/C:/Users/lisan/AppData/Roaming/ClaudeBridge/config.json"
+CONFIG_MNT="$SSHFS_ROOT/C:/Users/lisan/AppData/Roaming/AgsRestApi/config.json"
 
 # El bridge esta cerrado mientras no haya claves creadas, asi que este script
 # necesita una para poder hablarle (ping para descubrir instancias, save_game
@@ -71,7 +71,7 @@ running_pids() {
 is_running() { [ -n "$(running_pids)" ]; }
 
 # Llena los arrays globales PORTS/PIDS/PROJECTS con cada instancia registrada
-# en ClaudeBridge/instances cuyo bridge responda ping ahora mismo (un archivo
+# en AgsRestApi/instances cuyo bridge responda ping ahora mismo (un archivo
 # puede quedar huerfano si esa instancia crasheo sin cerrar limpio).
 snapshot_instances() {
     PORTS=(); PIDS=(); PROJECTS=()
@@ -159,7 +159,7 @@ cmd_close() {
 # interactively") para que el proceso arranque en la sesion de escritorio
 # real del usuario, y se borra apenas se dispara.
 open_one() {
-    local agf_win="$1" task="ClaudeAgsOpen"
+    local agf_win="$1" task="AgsRestApiOpen"
     local tr_arg
     tr_arg=$(printf '\\"%s\\" \\"%s\\"' "$EDITOR_EXE_WIN" "$agf_win")
     ssh_cmd "schtasks /create /tn $task /tr \"$tr_arg\" /sc once /st 23:59 /ru tostiok /it /f" >/dev/null

@@ -2,20 +2,21 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace ClaudeBridge
+namespace AgsRestApi
 {
-    // Capa REST sobre el CommandHandler. Traduce metodo+path a las mismas
-    // acciones que expone el RPC historico (POST / con {action, args}), sin
-    // duplicar logica de dominio: todo termina en _handler.Dispatch(). Vive en
-    // su propio archivo a proposito - asi agregar/mover rutas no toca
-    // Commands.cs, que es el archivo mas compartido del plugin.
+    // REST layer on top of the CommandHandler. Translates method+path into the
+    // same actions the historical RPC exposes (POST / with {action, args}),
+    // without duplicating domain logic: everything ends up in
+    // _handler.Dispatch(). It lives in its own file on purpose - that way
+    // adding/moving routes does not touch Commands.cs, the most shared file of
+    // the plugin.
     //
-    // Convenciones:
-    // - Todo cuelga de /api/.
-    // - El numero de room va en el path; la room se carga sola (load_room) en
-    //   las rutas que la necesitan, asi el cliente no arrastra estado.
-    // - Codigos: 200 OK, 201 al crear, 400 args invalidos, 404 no existe,
-    //   409 conflicto (ya existe), 500 error interno.
+    // Conventions:
+    // - Everything hangs off /api/.
+    // - The room number goes in the path; the room loads itself (load_room) on
+    //   the routes that need it, so the client carries no state around.
+    // - Codes: 200 OK, 201 on create, 400 invalid args, 404 does not exist,
+    //   409 conflict (already exists), 500 internal error.
     internal class RestRouter
     {
         private readonly CommandHandler _handler;
@@ -46,7 +47,7 @@ namespace ClaudeBridge
         {
             body = body ?? new Dictionary<string, object>();
             string[] seg = path.Trim('/').Split('/');
-            // seg[0] siempre es "api" (IsApiPath lo garantiza).
+            // seg[0] is always "api" (IsApiPath guarantees it).
 
             try
             {
@@ -54,11 +55,11 @@ namespace ClaudeBridge
             }
             catch (InvalidOperationException ex)
             {
-                // CommandHandler comunica los errores de dominio como
-                // InvalidOperationException con mensaje en castellano. No hay
-                // tipos de excepcion distintos por caso, asi que el status se
-                // infiere del texto - si algun dia Commands.cs usa excepciones
-                // tipadas, esto deberia mirar el tipo en vez del mensaje.
+                // CommandHandler reports domain errors as
+                // InvalidOperationException with a message in Spanish. There are
+                // no distinct exception types per case, so the status is
+                // inferred from the text - if some day Commands.cs uses typed
+                // exceptions, this should look at the type, not the message.
                 int status = 400;
                 string msg = ex.Message ?? "";
                 if (msg.IndexOf("No existe", StringComparison.OrdinalIgnoreCase) >= 0 ||
@@ -221,8 +222,8 @@ namespace ClaudeBridge
 
             if (seg.Length == 3)
             {
-                // Se identifica por ID numerico o por ScriptName, igual que el
-                // RPC (FindCharacter acepta cualquiera de los dos).
+                // Identified by numeric ID or by ScriptName, same as the RPC
+                // (FindCharacter accepts either of the two).
                 var idArgs = IdentityArgs(seg[2], "id", "scriptName");
 
                 if (method == "GET")
@@ -311,9 +312,9 @@ namespace ClaudeBridge
                 var args = new Dictionary<string, object>(body);
                 args["name"] = Uri.UnescapeDataString(seg[2]);
 
-                // PUT sobre un modulo ya registrado = reordenarlo (es lo unico
-                // mutable de un script desde el bridge; el contenido se edita
-                // en disco, no por aca).
+                // PUT on an already registered module = reorder it (it is the
+                // only mutable thing about a script from the bridge; the
+                // contents are edited on disk, not through here).
                 if (method == "PUT") return Ok(_handler.Dispatch("reorder_script", args));
                 if (method == "DELETE") return Ok(_handler.Dispatch("remove_script", args));
                 return MethodNotAllowed(method, "PUT, DELETE");
@@ -343,8 +344,8 @@ namespace ClaudeBridge
                     args["loopId"] = loopId;
                     return Ok(_handler.Dispatch("set_view_loop_frames", args));
                 }
-                // No hay accion de lectura de frames en CommandHandler, asi que
-                // GET no se puede servir todavia (seria mentir con una lista vacia).
+                // There is no frame read action in CommandHandler, so GET
+                // cannot be served yet (it would lie with an empty list).
                 return MethodNotAllowed(method, "PUT");
             }
 
@@ -366,8 +367,8 @@ namespace ClaudeBridge
         }
 
         // ---------------------------------------------------------------
-        // /api/generic - escape hatch por reflection, no encaja en REST pero
-        // se expone igual para no obligar a volver al RPC viejo.
+        // /api/generic - reflection escape hatch, it does not fit REST but is
+        // exposed anyway so nobody is forced back to the old RPC.
         // ---------------------------------------------------------------
 
         private RestResponse RouteGeneric(string method, string[] seg, Dictionary<string, object> body)
@@ -394,9 +395,9 @@ namespace ClaudeBridge
             return Ok(_handler.Dispatch(action, args));
         }
 
-        // Un segmento de path que puede ser un ID numerico o un nombre: se
-        // manda con la clave que corresponda para que el CommandHandler lo
-        // resuelva como siempre.
+        // A path segment that can be a numeric ID or a name: it is sent under
+        // whichever key applies so the CommandHandler resolves it the way it
+        // always does.
         private static Dictionary<string, object> IdentityArgs(string segment, string numericKey, string nameKey)
         {
             int numericId;

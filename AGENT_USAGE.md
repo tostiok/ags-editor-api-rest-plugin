@@ -1,4 +1,4 @@
-# Cómo usar el bridge de ClaudeBridge (para un agente)
+# Cómo usar la REST API de AGS (para un agente)
 
 Referencia operativa rápida. Para arquitectura/instalación/build ver `README.md`
 en este mismo directorio — esto es solo lo necesario para *usar* el bridge ya
@@ -13,9 +13,9 @@ puertos siguientes (`48766`, `48767`, ...) cuando el anterior ya está tomado �
 no asumir `48765` sin chequear.
 
 Cada instancia deja un archivo en
-`%TEMP%\ClaudeBridge\instances\<puerto>.json` (Windows) — accesible por el
+`%TEMP%\AgsRestApi\instances\<puerto>.json` (Windows) — accesible por el
 mismo mount SSHFS que el proyecto, típicamente en
-`.../C:/Users/tostiok/AppData/Local/Temp/ClaudeBridge/instances/`. Cada
+`.../C:/Users/tostiok/AppData/Local/Temp/AgsRestApi/instances/`. Cada
 archivo tiene `{"port", "project", "pid", "startedAt"}`, donde `project` es
 `DirectoryPath` del juego cargado en esa instancia. Listar esos archivos para
 saber qué puerto corresponde al proyecto/instancia que se quiere controlar
@@ -37,7 +37,7 @@ avisarle al usuario, no asumir que se puede abrir el Editor de forma remota.
 
 ## 0.1 Claves de acceso (si están activadas)
 
-El panel **ClaudeBridge** en el árbol del proyecto del Editor permite crear
+El panel **REST API** en el árbol del proyecto del Editor permite crear
 varias claves, cada una con permiso `read` o `write`, y activar *"Requerir
 clave para conectarse"*. Si está activado, todo request necesita la clave:
 
@@ -143,7 +143,7 @@ Correrlos antes de crear algo (personaje, sprite, room) para no pisar un
 | `edit_room_hotspot` | `hotspotId` | requiere `load_room` de esa sala primero |
 | `edit_room_region` | `regionId` | ídem — ver nombres de propiedad abajo |
 | `edit_room_object` | `objectId` | `x`/`y` → `StartX`/`StartY`; `pxPos`/`pyPos` → custom properties `PxPos`/`PyPos` (las que usa el módulo `rellax`) |
-| `export_room_assets` | — | vuelca a PNG el background y los sprites de los objetos de la room cargada, en `<gameDir>/_ClaudeBridgeExport/room<N>/`. Usado por la página del afinador de capas (ver abajo) |
+| `export_room_assets` | — | vuelca a PNG el background y los sprites de los objetos de la room cargada, en `<gameDir>/_RestApiExport/room<N>/`. Usado por la página del afinador de capas (ver abajo) |
 | `create_room` | `roomNumber` | **experimental**, ver §5 |
 | `save_game` | — | best-effort, puede devolver `"saved": false` |
 
@@ -156,7 +156,7 @@ la fórmula de `rellax.asc` en el cliente, y deja arrastrar capas / editar
 `PxPos`/`PyPos` a mano, escribiendo cambios puntuales vía `edit_room_object`.
 No hace falta `curl` para esto — abrir esa URL en un navegador (a través del
 mismo túnel SSH del puerto). Los PNG exportados se sirven en `/assets/...`
-desde `_ClaudeBridgeExport`, con un chequeo de path traversal.
+desde `_RestApiExport`, con un chequeo de path traversal.
 
 ## 4. Gotcha de nombres: diseño vs. runtime
 

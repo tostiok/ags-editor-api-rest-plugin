@@ -5,11 +5,11 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Web.Script.Serialization;
 
-namespace ClaudeBridge
+namespace AgsRestApi
 {
-    // Permisos de una clave. "fine" (permisos por recurso/accion) esta
-    // reservado pero todavia no implementado: si aparece en un config.json
-    // se trata como Read, que es la interpretacion segura.
+    // Permissions of a key. "fine" (per resource/action permissions) is
+    // reserved but not implemented yet: if it shows up in a config.json it
+    // is treated as Read, which is the safe interpretation.
     internal enum ApiKeyScope
     {
         Read,
@@ -29,25 +29,25 @@ namespace ClaudeBridge
         public string ScopeName { get { return Scope == ApiKeyScope.Write ? "write" : "read"; } }
     }
 
-    // Config del bridge (claves de acceso + si son obligatorias) persistida en
-    // %APPDATA%\ClaudeBridge\config.json - fuera de la carpeta del proyecto
-    // (Game.agf se versiona con el juego; un secreto no deberia viajar ahi).
-    // Un solo archivo compartido por todas las instancias del Editor abiertas
-    // en la misma Windows (a diferencia de InstanceRegistry, que es por puerto).
+    // Bridge config (access keys + whether they are mandatory) persisted in
+    // %APPDATA%\AgsRestApi\config.json - outside the project folder
+    // (Game.agf is versioned along with the game; a secret should not travel
+    // in there). A single file shared by every Editor instance open on the
+    // same Windows machine (unlike InstanceRegistry, which is per port).
     //
-    // Formato actual:
+    // Current format:
     //   { "keys": [ {id, name, token, scope, createdAt} ] }
-    // El formato viejo de una sola clave ({ "token": "...", "requireToken": ... })
-    // se migra solo al cargar - ver Load().
+    // The old single-key format ({ "token": "...", "requireToken": ... }) is
+    // migrated automatically on load - see Load().
     //
-    // El bridge esta CERRADO mientras no haya claves: sin ninguna clave creada
-    // no responde nada (401). Antes habia un flag "requireToken" que por
-    // default dejaba todo abierto, y era facil generar una clave y olvidarse de
-    // activarlo, quedando expuesto sin aviso. Ya no existe ese flag: la unica
-    // forma de abrir el bridge es crear una clave, y la unica de cerrarlo es
-    // borrarlas todas. Se puede hacer porque las claves se crean desde el panel
-    // del Editor (WinForms, en proceso), no via HTTP - no hay bootstrap
-    // circular.
+    // The bridge is CLOSED while there are no keys: with no key created it
+    // answers nothing (401). There used to be a "requireToken" flag that left
+    // everything open by default, and it was easy to generate a key and then
+    // forget to turn it on, staying exposed without any warning. That flag no
+    // longer exists: the only way to open the bridge is to create a key, and
+    // the only way to close it is to delete them all. That works because keys
+    // are created from the Editor panel (WinForms, in-process), not over HTTP
+    // - there is no circular bootstrap.
     internal class TokenStore
     {
         private readonly string _filePath;
@@ -58,20 +58,20 @@ namespace ClaudeBridge
         {
             string dir = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                "ClaudeBridge");
+                "AgsRestApi");
             Directory.CreateDirectory(dir);
             _filePath = Path.Combine(dir, "config.json");
             Load();
         }
 
-        // Sin claves el bridge no acepta ningun request.
+        // With no keys the bridge accepts no request at all.
         public bool HasKeys
         {
             get { lock (_lock) { return _keys.Count > 0; } }
         }
 
-        // Copia: el llamador (el panel del Editor) no deberia poder mutar la
-        // lista interna sin pasar por CreateKey/DeleteKey.
+        // A copy: the caller (the Editor panel) should not be able to mutate
+        // the internal list without going through CreateKey/DeleteKey.
         public List<ApiKey> Keys
         {
             get { lock (_lock) { return _keys.ToList(); } }
@@ -112,12 +112,11 @@ namespace ClaudeBridge
             }
         }
 
-        // Devuelve la clave que coincide (para poder mirar su scope), o null.
-        // Comparacion en tiempo constante para no filtrar el token por
-        // diferencias de timing (defensa barata, ya que igual solo se llega
-        // aca via loopback/tunel SSH controlado por el propio usuario). Se
-        // recorren TODAS las claves aunque una haya coincidido, por el mismo
-        // motivo.
+        // Returns the matching key (so its scope can be inspected), or null.
+        // Constant-time comparison so the token is not leaked through timing
+        // differences (a cheap defence, since this is only reachable over
+        // loopback / an SSH tunnel controlled by the user themselves). ALL
+        // keys are walked even after one has matched, for the same reason.
         public ApiKey Match(string candidate)
         {
             lock (_lock)
@@ -147,9 +146,9 @@ namespace ClaudeBridge
 
         public static ApiKeyScope ParseScope(string value)
         {
-            // Cualquier cosa que no sea explicitamente "write" cae en Read -
-            // incluido "fine", que esta reservado pero sin implementar. Es la
-            // interpretacion segura: ante la duda, menos permisos.
+            // Anything that is not explicitly "write" falls back to Read -
+            // including "fine", which is reserved but not implemented. That
+            // is the safe interpretation: when in doubt, fewer permissions.
             return string.Equals(value, "write", StringComparison.OrdinalIgnoreCase)
                 ? ApiKeyScope.Write
                 : ApiKeyScope.Read;
@@ -163,9 +162,9 @@ namespace ClaudeBridge
                 string json = File.ReadAllText(_filePath);
                 var data = (Dictionary<string, object>)new JavaScriptSerializer().DeserializeObject(json);
 
-                // "requireToken" de configs viejas se ignora a proposito: ahora
-                // el bridge esta cerrado si no hay claves y abierto (con clave)
-                // si las hay, sin flag intermedio que se pueda olvidar.
+                // "requireToken" from old configs is ignored on purpose: the
+                // bridge is now closed when there are no keys and open (with
+                // a key) when there are, with no in-between flag to forget.
 
                 object keysObj;
                 if (data.TryGetValue("keys", out keysObj))
@@ -193,10 +192,10 @@ namespace ClaudeBridge
                     return;
                 }
 
-                // Migracion del formato viejo (un unico "token" suelto): se
-                // convierte en una clave con permiso de escritura, que es lo
-                // que ese token permitia hacer. Si no se migrara, activar
-                // "requerir token" dejaria al usuario sin ninguna clave valida.
+                // Migration of the old format (a single loose "token"): it
+                // becomes a key with write permission, which is what that
+                // token used to allow. Without migrating it, turning on
+                // "require token" would leave the user with no valid key.
                 string legacyToken = GetString(data, "token");
                 if (!string.IsNullOrEmpty(legacyToken))
                 {
@@ -213,7 +212,7 @@ namespace ClaudeBridge
             }
             catch
             {
-                // config corrupta o ilegible - arrancar sin claves configuradas
+                // corrupt or unreadable config - start with no keys configured
             }
         }
 

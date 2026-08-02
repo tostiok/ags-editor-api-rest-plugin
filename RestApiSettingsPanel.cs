@@ -3,13 +3,13 @@ using System.Drawing;
 using System.Windows.Forms;
 using AGS.Types;
 
-namespace ClaudeBridge
+namespace AgsRestApi
 {
-    // Panel mostrado al hacer click en el nodo "ClaudeBridge" del arbol del
-    // proyecto (ver ClaudeBridgeComponent.CommandClick). Solo lee/escribe
-    // TokenStore - el propio bridge (BridgeServer) es quien hace cumplir el
-    // requisito de clave y sus permisos en cada request.
-    internal class ClaudeBridgeSettingsPanel : EditorContentPanel
+    // Panel shown when clicking the "AgsRestApi" node in the project tree
+    // (see RestApiComponent.CommandClick). It only reads/writes TokenStore -
+    // the bridge itself (RestApiServer) is what enforces the key requirement
+    // and its permissions on every request.
+    internal class RestApiSettingsPanel : EditorContentPanel
     {
         private readonly TokenStore _tokenStore;
         private readonly Func<int> _getPort;
@@ -19,7 +19,7 @@ namespace ClaudeBridge
         private ComboBox _newKeyScopeBox;
         private Label _stateLabel;
 
-        public ClaudeBridgeSettingsPanel(TokenStore tokenStore, Func<int> getPort)
+        public RestApiSettingsPanel(TokenStore tokenStore, Func<int> getPort)
         {
             _tokenStore = tokenStore;
             _getPort = getPort;
@@ -57,8 +57,8 @@ namespace ClaudeBridge
             {
                 Location = new Point(16, 106),
                 Size = new Size(560, 160),
-                // Calificado: AGS.Types tambien define View (las views de
-                // animacion del juego), igual que pasa con Font.
+                // Fully qualified: AGS.Types also defines View (the game's
+                // animation views), same as it happens with Font.
                 View = System.Windows.Forms.View.Details,
                 FullRowSelect = true,
                 MultiSelect = false,
@@ -104,8 +104,9 @@ namespace ClaudeBridge
                 Width = 120,
                 DropDownStyle = ComboBoxStyle.DropDownList
             };
-            // "fine" queda para mas adelante: hoy TokenStore lo interpreta como
-            // read, asi que no se ofrece para no prometer algo que no hace.
+            // "fine" is left for later: today TokenStore interprets it as
+            // read, so it is not offered here to avoid promising something
+            // that does not work.
             _newKeyScopeBox.Items.Add("read");
             _newKeyScopeBox.Items.Add("write");
             _newKeyScopeBox.SelectedIndex = 0;
@@ -159,9 +160,9 @@ namespace ClaudeBridge
             _newKeyNameBox.Text = "";
             RefreshFromStore();
 
-            // La clave se muestra completa en la grilla (no se hashea), asi que
-            // no hace falta el clasico "copiala ahora o la perdes" - pero
-            // ofrecer copiarla al crearla ahorra el paso manual.
+            // The key is shown in full in the grid (it is not hashed), so the
+            // classic "copy it now or you lose it" is not needed - but
+            // offering to copy it on creation saves the manual step.
             DialogResult result = MessageBox.Show(
                 "Key '" + key.Name + "' (" + key.ScopeName + ") created:\n\n" + key.Token +
                 "\n\nCopy to clipboard?",
