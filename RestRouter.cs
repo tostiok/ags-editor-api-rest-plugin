@@ -53,23 +53,25 @@ namespace AgsRestApi
             {
                 return Route(method.ToUpperInvariant(), seg, body);
             }
+            catch (NotFoundException ex)
+            {
+                return Error(404, ex.Message);
+            }
+            catch (ConflictException ex)
+            {
+                return Error(409, ex.Message);
+            }
+            catch (BadRequestException ex)
+            {
+                return Error(400, ex.Message);
+            }
             catch (InvalidOperationException ex)
             {
-                // CommandHandler reports domain errors as
-                // InvalidOperationException with a message in Spanish. There are
-                // no distinct exception types per case, so the status is
-                // inferred from the text - if some day Commands.cs uses typed
-                // exceptions, this should look at the type, not the message.
-                int status = 400;
-                string msg = ex.Message ?? "";
-                if (msg.IndexOf("No existe", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                    msg.IndexOf("no tiene", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                    msg.IndexOf("No hay un modulo", StringComparison.OrdinalIgnoreCase) >= 0)
-                    status = 404;
-                else if (msg.IndexOf("Ya existe", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                         msg.IndexOf("Ya hay", StringComparison.OrdinalIgnoreCase) >= 0)
-                    status = 409;
-                return Error(status, ex.Message);
+                // Domain error that predates the typed exceptions, or one that
+                // was not worth classifying: treat it as a bad request. The
+                // catches above must stay ahead of this one, since all three
+                // derive from InvalidOperationException.
+                return Error(400, ex.Message);
             }
             catch (Exception ex)
             {
@@ -79,7 +81,7 @@ namespace AgsRestApi
 
         private RestResponse Route(string method, string[] seg, Dictionary<string, object> body)
         {
-            if (seg.Length < 2) return Error(404, "Ruta no encontrada. Ver GET /api para el indice.");
+            if (seg.Length < 2) return Error(404, "Route not found. See GET /api for the index.");
 
             switch (seg[1].ToLowerInvariant())
             {
@@ -92,7 +94,7 @@ namespace AgsRestApi
                 case "game": return RouteGame(method, seg, body);
                 case "generic": return RouteGeneric(method, seg, body);
                 default:
-                    return Error(404, "Recurso desconocido: /" + seg[1]);
+                    return Error(404, "Unknown resource: /" + seg[1]);
             }
         }
 
@@ -112,7 +114,7 @@ namespace AgsRestApi
 
             int roomNumber;
             if (!int.TryParse(seg[2], out roomNumber))
-                return Error(400, "Numero de room invalido: " + seg[2]);
+                return Error(400, "Invalid room number: " + seg[2]);
 
             // /api/rooms/{n}
             if (seg.Length == 3)
@@ -138,7 +140,7 @@ namespace AgsRestApi
                 case "objects": collectionKey = "objects"; editAction = "edit_room_object"; idArgName = "objectId"; break;
                 case "hotspots": collectionKey = "hotspots"; editAction = "edit_room_hotspot"; idArgName = "hotspotId"; break;
                 case "regions": collectionKey = "regions"; editAction = "edit_room_region"; idArgName = "regionId"; break;
-                default: return Error(404, "Sub-recurso desconocido de room: /" + sub);
+                default: return Error(404, "Unknown room sub-resource: /" + sub);
             }
 
             if (seg.Length == 4)
@@ -151,12 +153,12 @@ namespace AgsRestApi
             {
                 int itemId;
                 if (!int.TryParse(seg[4], out itemId))
-                    return Error(400, "Id invalido: " + seg[4]);
+                    return Error(400, "Invalid id: " + seg[4]);
 
                 if (method == "GET")
                 {
                     object item = FindById(GetRoomCollection(roomNumber, collectionKey), itemId);
-                    if (item == null) return Error(404, "La room " + roomNumber + " no tiene " + sub + " con id " + itemId);
+                    if (item == null) return Error(404, "Room " + roomNumber + " has no " + sub + " with id " + itemId);
                     return Ok(item);
                 }
                 if (method == "PUT")
@@ -170,7 +172,7 @@ namespace AgsRestApi
                 return MethodNotAllowed(method, "GET, PUT");
             }
 
-            return Error(404, "Ruta no encontrada.");
+            return Error(404, "Route not found.");
         }
 
         private void LoadRoom(int roomNumber)
@@ -230,7 +232,7 @@ namespace AgsRestApi
                 {
                     var all = _handler.Dispatch("list_characters", null) as IEnumerable<object>;
                     object found = FindCharacter(all, seg[2]);
-                    if (found == null) return Error(404, "No existe el personaje '" + seg[2] + "'");
+                    if (found == null) return Error(404, "No character named '" + seg[2] + "'");
                     return Ok(found);
                 }
                 if (method == "PUT")
@@ -243,7 +245,7 @@ namespace AgsRestApi
                 return MethodNotAllowed(method, "GET, PUT, DELETE");
             }
 
-            return Error(404, "Ruta no encontrada.");
+            return Error(404, "Route not found.");
         }
 
         private static object FindCharacter(IEnumerable<object> characters, string idOrName)
@@ -280,7 +282,7 @@ namespace AgsRestApi
             {
                 int spriteNumber;
                 if (!int.TryParse(seg[2], out spriteNumber))
-                    return Error(400, "Numero de sprite invalido: " + seg[2]);
+                    return Error(400, "Invalid sprite number: " + seg[2]);
 
                 var args = new Dictionary<string, object>(body);
                 args["spriteNumber"] = spriteNumber;
@@ -291,7 +293,7 @@ namespace AgsRestApi
                 return MethodNotAllowed(method, "GET, PUT, DELETE");
             }
 
-            return Error(404, "Ruta no encontrada.");
+            return Error(404, "Route not found.");
         }
 
         // ---------------------------------------------------------------
@@ -320,7 +322,7 @@ namespace AgsRestApi
                 return MethodNotAllowed(method, "PUT, DELETE");
             }
 
-            return Error(404, "Ruta no encontrada.");
+            return Error(404, "Route not found.");
         }
 
         // ---------------------------------------------------------------
@@ -334,8 +336,8 @@ namespace AgsRestApi
                 string.Equals(seg[5], "frames", StringComparison.OrdinalIgnoreCase))
             {
                 int viewId, loopId;
-                if (!int.TryParse(seg[2], out viewId)) return Error(400, "Id de view invalido: " + seg[2]);
-                if (!int.TryParse(seg[4], out loopId)) return Error(400, "Id de loop invalido: " + seg[4]);
+                if (!int.TryParse(seg[2], out viewId)) return Error(400, "Invalid view id: " + seg[2]);
+                if (!int.TryParse(seg[4], out loopId)) return Error(400, "Invalid loop id: " + seg[4]);
 
                 if (method == "PUT")
                 {
@@ -349,7 +351,7 @@ namespace AgsRestApi
                 return MethodNotAllowed(method, "PUT");
             }
 
-            return Error(404, "Ruta no encontrada. Formato: /api/views/{id}/loops/{loopId}/frames");
+            return Error(404, "Route not found. Expected: /api/views/{id}/loops/{loopId}/frames");
         }
 
         // ---------------------------------------------------------------
@@ -363,7 +365,7 @@ namespace AgsRestApi
                 if (method != "POST") return MethodNotAllowed(method, "POST");
                 return Ok(_handler.Dispatch("save_game", null));
             }
-            return Error(404, "Ruta no encontrada.");
+            return Error(404, "Route not found.");
         }
 
         // ---------------------------------------------------------------
@@ -373,7 +375,7 @@ namespace AgsRestApi
 
         private RestResponse RouteGeneric(string method, string[] seg, Dictionary<string, object> body)
         {
-            if (seg.Length != 3) return Error(404, "Ruta no encontrada. Formato: /api/generic/{get|set|call}");
+            if (seg.Length != 3) return Error(404, "Route not found. Expected: /api/generic/{get|set|call}");
             if (method != "POST") return MethodNotAllowed(method, "POST");
 
             switch (seg[2].ToLowerInvariant())
@@ -381,7 +383,7 @@ namespace AgsRestApi
                 case "get": return Ok(_handler.Dispatch("generic_get", body));
                 case "set": return Ok(_handler.Dispatch("generic_set", body));
                 case "call": return Ok(_handler.Dispatch("generic_call", body));
-                default: return Error(404, "Operacion generica desconocida: " + seg[2]);
+                default: return Error(404, "Unknown generic operation: " + seg[2]);
             }
         }
 
@@ -419,7 +421,7 @@ namespace AgsRestApi
         {
             return new RestResponse(405, new Dictionary<string, object>
             {
-                { "error", method + " no permitido en esta ruta." },
+                { "error", method + " is not allowed on this route." },
                 { "allowed", allowed }
             });
         }

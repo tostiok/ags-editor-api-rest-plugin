@@ -58,9 +58,9 @@ namespace AgsRestApi
             if (_listener == null)
             {
                 throw new InvalidOperationException(string.Format(
-                    "No se pudo abrir el bridge en ningun puerto entre {0} y {1}: {2}",
+                    "Could not open the API on any port between {0} and {1}: {2}",
                     basePort, basePort + maxAttempts - 1,
-                    lastError != null ? lastError.Message : "error desconocido"));
+                    lastError != null ? lastError.Message : "unknown error"));
             }
 
             _thread = new Thread(Loop);
@@ -141,11 +141,11 @@ namespace AgsRestApi
                 request.TryGetValue("action", out actionObj);
                 string action = actionObj as string;
                 if (string.IsNullOrEmpty(action))
-                    throw new InvalidOperationException("Falta 'action' en el request.");
+                    throw new InvalidOperationException("Missing 'action' in the request.");
 
                 if (!auth.CanWrite && IsWriteAction(action))
                 {
-                    RejectForbidden(context, "La accion '" + action + "' modifica el proyecto.");
+                    RejectForbidden(context, "Action '" + action + "' modifies the project.");
                     return;
                 }
 
@@ -186,7 +186,7 @@ namespace AgsRestApi
             // anything, no need to look at the path: GET reads, the rest writes.
             if (!auth.CanWrite && !string.Equals(context.Request.HttpMethod, "GET", StringComparison.OrdinalIgnoreCase))
             {
-                RejectForbidden(context, context.Request.HttpMethod + " modifica el proyecto.");
+                RejectForbidden(context, context.Request.HttpMethod + " modifies the project.");
                 return;
             }
 
@@ -210,7 +210,7 @@ namespace AgsRestApi
             catch (Exception ex)
             {
                 response = new RestRouter.RestResponse(400,
-                    new Dictionary<string, object> { { "error", "Body JSON invalido: " + ex.Message } });
+                    new Dictionary<string, object> { { "error", "Invalid JSON body: " + ex.Message } });
             }
 
             byte[] buffer = Encoding.UTF8.GetBytes(_json.Serialize(response.Body));
@@ -245,7 +245,7 @@ namespace AgsRestApi
                     return;
                 }
 
-                WriteResponse(context, 404, "text/plain", Encoding.UTF8.GetBytes("No encontrado: " + path));
+                WriteResponse(context, 404, "text/plain", Encoding.UTF8.GetBytes("Not found: " + path));
             }
             catch (Exception ex)
             {
@@ -264,7 +264,7 @@ namespace AgsRestApi
 
             if (!fullPath.StartsWith(root, StringComparison.OrdinalIgnoreCase) || !File.Exists(fullPath))
             {
-                WriteResponse(context, 404, "text/plain", Encoding.UTF8.GetBytes("Asset no encontrado: " + relative));
+                WriteResponse(context, 404, "text/plain", Encoding.UTF8.GetBytes("Asset not found: " + relative));
                 return;
             }
 
@@ -301,8 +301,8 @@ namespace AgsRestApi
                 return new AuthResult
                 {
                     Allowed = false,
-                    Reason = "El bridge esta cerrado: no hay claves de acceso creadas. " +
-                             "Crea una en el panel 'REST API' del arbol del proyecto en el Editor."
+                    Reason = "The API is closed: no access keys have been created. " +
+                             "Create one in the 'REST API' panel of the project tree in the Editor."
                 };
 
             string candidate = null;
@@ -328,7 +328,7 @@ namespace AgsRestApi
                 _json.Serialize(new Dictionary<string, object>
                 {
                     { "ok", false },
-                    { "error", string.IsNullOrEmpty(reason) ? "Token invalido o faltante." : reason }
+                    { "error", string.IsNullOrEmpty(reason) ? "Missing or invalid access key." : reason }
                 }));
             context.Response.StatusCode = 401;
             context.Response.ContentType = "application/json";
@@ -346,7 +346,7 @@ namespace AgsRestApi
                 _json.Serialize(new Dictionary<string, object>
                 {
                     { "ok", false },
-                    { "error", "La clave usada es de solo lectura. " + detail }
+                    { "error", "The access key is read-only. " + detail }
                 }));
             context.Response.StatusCode = 403;
             context.Response.ContentType = "application/json";

@@ -79,7 +79,7 @@ namespace AgsRestApi
                 case "create_room": return CreateRoom(args);
                 case "save_game": return SaveGame();
                 default:
-                    throw new InvalidOperationException("Accion desconocida: " + action);
+                    throw new BadRequestException("Unknown action: " + action);
             }
         }
 
@@ -125,7 +125,7 @@ namespace AgsRestApi
 
             string scriptName = RequireString(args, "scriptName");
             if (characters.Any(c => string.Equals(c.ScriptName, scriptName, StringComparison.OrdinalIgnoreCase)))
-                throw new InvalidOperationException("Ya existe un personaje con ScriptName '" + scriptName + "'.");
+                throw new ConflictException("A character with ScriptName '" + scriptName + "' already exists.");
 
             Character character = new Character();
             // The Editor assigns IDs sequentially; we replicate that criterion
@@ -153,17 +153,17 @@ namespace AgsRestApi
             {
                 int id = RequireInt(args, "id");
                 Character c = characters.FirstOrDefault(ch => ch.ID == id);
-                if (c == null) throw new InvalidOperationException("No existe el personaje con id " + id);
+                if (c == null) throw new NotFoundException("No character with id " + id);
                 return c;
             }
             if (args.ContainsKey("scriptName"))
             {
                 string name = RequireString(args, "scriptName");
                 Character c = characters.FirstOrDefault(ch => string.Equals(ch.ScriptName, name, StringComparison.OrdinalIgnoreCase));
-                if (c == null) throw new InvalidOperationException("No existe el personaje '" + name + "'");
+                if (c == null) throw new NotFoundException("No character named '" + name + "'");
                 return c;
             }
-            throw new InvalidOperationException("Hace falta 'id' o 'scriptName' para identificar el personaje.");
+            throw new BadRequestException("Either 'id' or 'scriptName' is required to identify the character.");
         }
 
         private object EditCharacter(Dictionary<string, object> args)
@@ -223,7 +223,7 @@ namespace AgsRestApi
         {
             int spriteNumber = RequireInt(args, "spriteNumber");
             Sprite sprite = _editor.CurrentGame.Sprites.FindSpriteByID(spriteNumber, true);
-            if (sprite == null) throw new InvalidOperationException("No existe el sprite " + spriteNumber);
+            if (sprite == null) throw new NotFoundException("No sprite " + spriteNumber);
             SpriteFolder folder = _editor.CurrentGame.Sprites.FindFolderThatContainsSprite(spriteNumber);
 
             return new Dictionary<string, object>
@@ -299,7 +299,7 @@ namespace AgsRestApi
         {
             SpriteImportTransparency result;
             if (!Enum.TryParse(value, true, out result))
-                throw new InvalidOperationException("transparency invalida: " + value +
+                throw new BadRequestException("Invalid transparency: " + value +
                     " (valores validos: " + string.Join(", ", Enum.GetNames(typeof(SpriteImportTransparency))) + ")");
             return result;
         }
@@ -324,11 +324,11 @@ namespace AgsRestApi
             int loopId = RequireInt(args, "loopId");
 
             View view = _editor.CurrentGame.Views.FindViewByID(viewId, true);
-            if (view == null) throw new InvalidOperationException("No existe la View " + viewId);
+            if (view == null) throw new NotFoundException("No view " + viewId);
 
             while (view.Loops.Count <= loopId) view.AddNewLoop();
             ViewLoop loop = view.Loops.FirstOrDefault(l => l.ID == loopId);
-            if (loop == null) throw new InvalidOperationException("La View " + viewId + " no tiene loop " + loopId + " (AddNewLoop no genero el ID esperado).");
+            if (loop == null) throw new NotFoundException("View " + viewId + " has no loop " + loopId + " (AddNewLoop did not produce the expected ID).");
 
             List<object> framesArg = RequireList(args, "frames");
 
@@ -394,13 +394,13 @@ namespace AgsRestApi
 
             ScriptsAndHeaders scripts = _editor.CurrentGame.ScriptsAndHeaders;
             if (scripts.GetScriptAndHeaderByFilename(ascFileName) != null)
-                throw new InvalidOperationException("Ya hay un modulo de script '" + name + "' registrado.");
+                throw new ConflictException("A script module named '" + name + "' is already registered.");
 
             string gameDir = _editor.CurrentGame.DirectoryPath;
             string ascPath = Path.Combine(gameDir, ascFileName);
             string ashPath = Path.Combine(gameDir, ashFileName);
-            if (!File.Exists(ascPath)) throw new InvalidOperationException("No existe " + ascPath);
-            if (!File.Exists(ashPath)) throw new InvalidOperationException("No existe " + ashPath);
+            if (!File.Exists(ascPath)) throw new NotFoundException("File not found: " + ascPath);
+            if (!File.Exists(ashPath)) throw new NotFoundException("File not found: " + ashPath);
 
             Script header = new Script(ashFileName, File.ReadAllText(ashPath), true);
             Script script = new Script(ascFileName, File.ReadAllText(ascPath), false);
@@ -425,7 +425,7 @@ namespace AgsRestApi
 
             ScriptsAndHeaders scripts = _editor.CurrentGame.ScriptsAndHeaders;
             ScriptAndHeader sh = scripts.GetScriptAndHeaderByFilename(ascFileName);
-            if (sh == null) throw new InvalidOperationException("No hay un modulo de script '" + name + "' registrado.");
+            if (sh == null) throw new NotFoundException("No script module named '" + name + "' is registered.");
 
             scripts.Remove(sh);
             MarkModified();
@@ -443,7 +443,7 @@ namespace AgsRestApi
 
             ScriptsAndHeaders scripts = _editor.CurrentGame.ScriptsAndHeaders;
             ScriptAndHeader sh = scripts.GetScriptAndHeaderByFilename(ascFileName);
-            if (sh == null) throw new InvalidOperationException("No hay un modulo de script '" + name + "' registrado.");
+            if (sh == null) throw new NotFoundException("No script module named '" + name + "' is registered.");
 
             int index = RequireInt(args, "index");
             scripts.Remove(sh);
@@ -478,7 +478,7 @@ namespace AgsRestApi
         {
             ILoadedRoom room = _editor.RoomController.CurrentRoom;
             if (room == null)
-                throw new InvalidOperationException("No hay ninguna room cargada. Llama a load_room primero.");
+                throw new BadRequestException("No room is loaded. Call load_room first.");
 
             // Includes ALL slots (up to Room.MAX_HOTSPOTS/MAX_REGIONS), not only the
             // ones actually drawn in the room - the unused ones show up with their
@@ -556,7 +556,7 @@ namespace AgsRestApi
             ILoadedRoom room = RequireCurrentRoom(args);
             int hotspotId = RequireInt(args, "hotspotId");
             RoomHotspot hotspot = room.Hotspots.FirstOrDefault(h => h.ID == hotspotId);
-            if (hotspot == null) throw new InvalidOperationException("La room no tiene hotspot " + hotspotId);
+            if (hotspot == null) throw new NotFoundException("The room has no hotspot " + hotspotId);
 
             if (args.ContainsKey("description")) hotspot.Description = GetString(args, "description", hotspot.Description);
             if (args.ContainsKey("name")) hotspot.Name = GetString(args, "name", hotspot.Name);
@@ -573,7 +573,7 @@ namespace AgsRestApi
             ILoadedRoom room = RequireCurrentRoom(args);
             int regionId = RequireInt(args, "regionId");
             RoomRegion region = room.Regions.FirstOrDefault(r => r.ID == regionId);
-            if (region == null) throw new InvalidOperationException("La room no tiene region " + regionId);
+            if (region == null) throw new NotFoundException("The room has no region " + regionId);
 
             if (args.ContainsKey("tintEnabled")) region.UseColourTint = GetBool(args, "tintEnabled", region.UseColourTint);
             if (args.ContainsKey("tintRed")) region.RedTint = GetInt(args, "tintRed", region.RedTint);
@@ -596,7 +596,7 @@ namespace AgsRestApi
             ILoadedRoom room = RequireCurrentRoom(args);
             int objectId = RequireInt(args, "objectId");
             RoomObject obj = room.Objects.FirstOrDefault(o => o.ID == objectId);
-            if (obj == null) throw new InvalidOperationException("La room no tiene objeto " + objectId);
+            if (obj == null) throw new NotFoundException("The room has no object " + objectId);
 
             if (args.ContainsKey("x")) obj.StartX = GetInt(args, "x", obj.StartX);
             if (args.ContainsKey("y")) obj.StartY = GetInt(args, "y", obj.StartY);
@@ -666,7 +666,7 @@ namespace AgsRestApi
         private IRoom FindRoom(int roomNumber)
         {
             IRoom room = _editor.CurrentGame.Rooms.FirstOrDefault(r => r.Number == roomNumber);
-            if (room == null) throw new InvalidOperationException("No existe la room " + roomNumber);
+            if (room == null) throw new NotFoundException("No room " + roomNumber);
             return room;
         }
 
@@ -674,9 +674,9 @@ namespace AgsRestApi
         {
             ILoadedRoom current = _editor.RoomController.CurrentRoom;
             if (current == null)
-                throw new InvalidOperationException("No hay ninguna room cargada. Llama a load_room primero.");
+                throw new BadRequestException("No room is loaded. Call load_room first.");
             if (args.ContainsKey("roomNumber") && RequireInt(args, "roomNumber") != current.Number)
-                throw new InvalidOperationException("La room cargada es " + current.Number + ", no " + args["roomNumber"] + ". Llama a load_room primero.");
+                throw new BadRequestException("The loaded room is " + current.Number + ", not " + args["roomNumber"] + ". Call load_room first.");
             return current;
         }
 
@@ -688,9 +688,9 @@ namespace AgsRestApi
         {
             int roomNumber = RequireInt(args, "roomNumber");
             if (_editor.CurrentGame.Rooms.Any(r => r.Number == roomNumber))
-                throw new InvalidOperationException("Ya existe la room " + roomNumber);
+                throw new ConflictException("Room " + roomNumber + " already exists");
             if (UnloadedRoom.DoRoomFilesExist(roomNumber))
-                throw new InvalidOperationException("Ya hay archivos room" + roomNumber + ".* en el disco. Borralos a mano si de verdad queres reusar el numero.");
+                throw new ConflictException("room" + roomNumber + ".* files already exist on disk. Delete them by hand if you really want to reuse the number.");
 
             // Replicates CreateEmptyRoom() from RoomsComponent.cs (adventuregamestudio/ags),
             // using only public API.
@@ -727,7 +727,7 @@ namespace AgsRestApi
                 { "crmFile", newRoom.FileName },
                 { "scriptFile", newRoom.ScriptFileName },
                 { "gameSaved", saved },
-                { "warning", saved ? null : "No se pudo guardar el juego automaticamente (best-effort via reflection). Hace Ctrl+S en el Editor antes de cerrar el proyecto, o el registro de esta room se pierde." }
+                { "warning", saved ? null : "Could not save the game automatically (best-effort via reflection). Press Ctrl+S in the Editor before closing the project, or this room will not stay registered." }
             };
         }
 
@@ -737,7 +737,7 @@ namespace AgsRestApi
             return new Dictionary<string, object>
             {
                 { "saved", saved },
-                { "warning", saved ? null : "No se encontro el camino interno para guardar (best-effort via reflection). Guarda a mano con Ctrl+S." }
+                { "warning", saved ? null : "Could not find the internal save path (best-effort via reflection). Save by hand with Ctrl+S." }
             };
         }
 
@@ -823,7 +823,7 @@ namespace AgsRestApi
         private object ResolveSegment(object current, string rawSegment)
         {
             Match m = PathSegmentRegex.Match(rawSegment.Trim());
-            if (!m.Success) throw new InvalidOperationException("Segmento de path invalido: '" + rawSegment + "'");
+            if (!m.Success) throw new BadRequestException("Invalid path segment: '" + rawSegment + "'");
 
             string name = m.Groups["name"].Value;
             object value = m.Groups["callargs"].Success
@@ -839,45 +839,45 @@ namespace AgsRestApi
         private void SetLeafSegment(object parent, string rawSegment, object rawValue)
         {
             Match m = PathSegmentRegex.Match(rawSegment.Trim());
-            if (!m.Success) throw new InvalidOperationException("Segmento de path invalido: '" + rawSegment + "'");
+            if (!m.Success) throw new BadRequestException("Invalid path segment: '" + rawSegment + "'");
             if (m.Groups["callargs"].Success)
-                throw new InvalidOperationException("No se puede hacer 'set' sobre una llamada a metodo.");
+                throw new BadRequestException("Cannot 'set' on a method call.");
             if (m.Groups["index"].Success)
-                throw new InvalidOperationException("No se puede hacer 'set' directo sobre un elemento indexado - el path tiene que terminar en una propiedad simple.");
+                throw new BadRequestException("Cannot 'set' directly on an indexed element - the path must end in a plain property.");
 
             string name = m.Groups["name"].Value;
             Type type = parent.GetType();
             PropertyInfo prop = type.GetProperty(name, BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase);
             if (prop == null || !prop.CanWrite)
-                throw new InvalidOperationException("No existe una propiedad publica escribible '" + name + "' en " + type.FullName);
+                throw new NotFoundException("No writable public property '" + name + "' on " + type.FullName);
             prop.SetValue(parent, CoerceValue(rawValue, prop.PropertyType), null);
         }
 
         private static object GetMember(object current, string name)
         {
-            if (current == null) throw new InvalidOperationException("No se puede acceder a '" + name + "' sobre null.");
+            if (current == null) throw new BadRequestException("Cannot access '" + name + "' on null.");
             Type type = current.GetType();
             PropertyInfo prop = type.GetProperty(name, BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase);
             if (prop != null) return prop.GetValue(current, null);
             FieldInfo field = type.GetField(name, BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase);
             if (field != null) return field.GetValue(current);
-            throw new InvalidOperationException("No existe la propiedad/campo '" + name + "' en " + type.FullName);
+            throw new NotFoundException("No property or field '" + name + "' on " + type.FullName);
         }
 
         private static object InvokeMethodChecked(object target, string methodName, List<object> rawArgs)
         {
-            if (target == null) throw new InvalidOperationException("No se puede invocar '" + methodName + "' sobre null.");
+            if (target == null) throw new BadRequestException("Cannot invoke '" + methodName + "' on null.");
             Type type = target.GetType();
 
             MethodInfo method = type.GetMethods(BindingFlags.Public | BindingFlags.Instance)
                 .FirstOrDefault(mi => string.Equals(mi.Name, methodName, StringComparison.OrdinalIgnoreCase)
                     && mi.GetParameters().Length == rawArgs.Count);
             if (method == null)
-                throw new InvalidOperationException("No existe el metodo publico '" + methodName + "' con " + rawArgs.Count + " argumento(s) en " + type.FullName);
+                throw new NotFoundException("No public method '" + methodName + "' taking " + rawArgs.Count + " argument(s) on " + type.FullName);
 
             string ns = method.DeclaringType.Namespace ?? "";
             if (!ns.StartsWith("AGS.Types") && !ns.StartsWith("System.Collections"))
-                throw new InvalidOperationException("Por seguridad, solo se pueden invocar metodos declarados en AGS.Types (este es " + method.DeclaringType.FullName + ").");
+                throw new BadRequestException("For safety, only methods declared in AGS.Types can be invoked (this one is " + method.DeclaringType.FullName + ").");
 
             ParameterInfo[] pars = method.GetParameters();
             object[] finalArgs = new object[pars.Length];
@@ -889,7 +889,7 @@ namespace AgsRestApi
 
         private static object ApplySelector(object collection, string selector)
         {
-            if (collection == null) throw new InvalidOperationException("No se puede indexar null.");
+            if (collection == null) throw new BadRequestException("Cannot index null.");
             selector = selector.Trim();
 
             int eq = selector.IndexOf('=');
@@ -898,17 +898,17 @@ namespace AgsRestApi
                 string key = selector.Substring(0, eq).Trim();
                 object wanted = ParseLiteral(selector.Substring(eq + 1).Trim());
                 IEnumerable enumerable = collection as IEnumerable;
-                if (enumerable == null) throw new InvalidOperationException("El valor no es una coleccion para buscar '" + key + "=...'.");
+                if (enumerable == null) throw new BadRequestException("The value is not a collection to search '" + key + "=...' in.");
                 foreach (object item in enumerable)
                 {
                     if (ValuesMatch(GetMember(item, key), wanted)) return item;
                 }
-                throw new InvalidOperationException("No se encontro ningun elemento con " + key + "=" + wanted);
+                throw new NotFoundException("No element found with " + key + "=" + wanted);
             }
 
             int index;
             if (!int.TryParse(selector, out index))
-                throw new InvalidOperationException("Selector de indice invalido: '" + selector + "'");
+                throw new BadRequestException("Invalid index selector: '" + selector + "'");
 
             IList list = collection as IList;
             if (list != null) return list[index];
@@ -923,7 +923,7 @@ namespace AgsRestApi
                     i++;
                 }
             }
-            throw new InvalidOperationException("Indice " + index + " fuera de rango o no indexable.");
+            throw new BadRequestException("Index " + index + " is out of range or not indexable.");
         }
 
         private static bool ValuesMatch(object a, object b)
@@ -1017,7 +1017,7 @@ namespace AgsRestApi
         private static string RequireString(Dictionary<string, object> args, string key)
         {
             string value = GetString(args, key, null);
-            if (value == null) throw new InvalidOperationException("Falta el argumento requerido: " + key);
+            if (value == null) throw new BadRequestException("Missing required argument: " + key);
             return value;
         }
 
@@ -1032,7 +1032,7 @@ namespace AgsRestApi
         {
             object value;
             if (!args.TryGetValue(key, out value) || value == null)
-                throw new InvalidOperationException("Falta el argumento requerido: " + key);
+                throw new BadRequestException("Missing required argument: " + key);
             return Convert.ToInt32(value);
         }
 
@@ -1057,10 +1057,10 @@ namespace AgsRestApi
         {
             object value;
             if (!args.TryGetValue(key, out value) || value == null)
-                throw new InvalidOperationException("Falta el argumento requerido: " + key);
+                throw new BadRequestException("Missing required argument: " + key);
             System.Collections.IEnumerable enumerable = value as System.Collections.IEnumerable;
             if (enumerable == null || value is string)
-                throw new InvalidOperationException("El argumento '" + key + "' debe ser una lista.");
+                throw new BadRequestException("Argument '" + key + "' must be a list.");
             return enumerable.Cast<object>().ToList();
         }
     }
