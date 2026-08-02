@@ -79,7 +79,7 @@ curl -sS -X PUT http://localhost:48765/api/rooms/7/objects/1 -d '{"x":-200}'
 | Sprites | `GET/POST /api/sprites` · `GET/PUT/DELETE /api/sprites/{n}` |
 | Scripts | `GET/POST /api/scripts` · `PUT/DELETE /api/scripts/{name}` (PUT = reordenar) |
 | Views | `PUT /api/views/{id}/loops/{loopId}/frames` |
-| Juego | `POST /api/game/save` |
+| Proyecto | `POST /api/project/save` (`/api/game/*` queda reservado para el juego en ejecución) |
 | Escape hatch | `POST /api/generic/{get\|set\|call}` (reflection, ver §7) |
 
 Notas de uso:
@@ -92,7 +92,7 @@ Notas de uso:
   equivalentes).
 - **Un POST sin body devuelve 411** (`Length Required`): lo rechaza
   `HttpListener` antes de llegar al plugin. Para endpoints de acción que no
-  llevan body (`export-assets`, `game/save`) hay que mandar `-d '{}'` o
+  llevan body (`export-assets`, `project/save`) hay que mandar `-d '{}'` o
   `-H "Content-Length: 0"`.
 - `GET` de frames de view **no existe** (405): `CommandHandler` no tiene una
   acción de lectura para eso, y devolver una lista vacía sería mentir.

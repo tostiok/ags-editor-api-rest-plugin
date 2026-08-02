@@ -91,7 +91,7 @@ namespace AgsRestApi
                 case "sprites": return RouteSprites(method, seg, body);
                 case "scripts": return RouteScripts(method, seg, body);
                 case "views": return RouteViews(method, seg, body);
-                case "game": return RouteGame(method, seg, body);
+                case "project": return RouteProject(method, seg, body);
                 case "generic": return RouteGeneric(method, seg, body);
                 default:
                     return Error(404, "Unknown resource: /" + seg[1]);
@@ -355,10 +355,17 @@ namespace AgsRestApi
         }
 
         // ---------------------------------------------------------------
-        // /api/game
+        // /api/project - the project files the Editor has open.
+        //
+        // /api/game/* is deliberately NOT used for this, and stays reserved for
+        // controlling a RUNNING game. That is not hypothetical: when the game is
+        // launched from the Editor, the two processes talk over a named pipe
+        // (AGS.Editor.DebugController / IEngineCommunication), which supports
+        // START, SETBREAK, DELBREAK, RESUME, STEP and EXIT. Saving the project
+        // has nothing to do with that, so it lives here instead.
         // ---------------------------------------------------------------
 
-        private RestResponse RouteGame(string method, string[] seg, Dictionary<string, object> body)
+        private RestResponse RouteProject(string method, string[] seg, Dictionary<string, object> body)
         {
             if (seg.Length == 3 && string.Equals(seg[2], "save", StringComparison.OrdinalIgnoreCase))
             {

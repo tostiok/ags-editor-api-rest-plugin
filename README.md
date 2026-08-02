@@ -113,7 +113,7 @@ All endpoints live under `/api/`. The HTTP status is the primary signal
 | Sprites | `GET/POST /api/sprites` · `GET/PUT/DELETE /api/sprites/{n}` |
 | Scripts | `GET/POST /api/scripts` · `PUT/DELETE /api/scripts/{name}` |
 | Views | `PUT /api/views/{id}/loops/{loopId}/frames` |
-| Game | `POST /api/game/save` |
+| Project | `POST /api/project/save` |
 | Escape hatch | `POST /api/generic/{get\|set\|call}` |
 
 ```bash
@@ -126,7 +126,7 @@ curl -X PUT -H "Authorization: Bearer $KEY" \
 
 # Save the project
 curl -X POST -H "Authorization: Bearer $KEY" \
-     http://localhost:48765/api/game/save -d '{}'
+     http://localhost:48765/api/project/save -d '{}'
 ```
 
 Characters accept either the numeric ID or the script name in the same slot:
@@ -138,12 +138,29 @@ Characters accept either the numeric ID or the script name in the same slot:
   themselves, so clients never carry that state.
 - **A POST with no body returns `411`.** `HttpListener` rejects it before the
   plugin sees it; send `-d '{}'` for endpoints that take no arguments
-  (`export-assets`, `game/save`).
+  (`export-assets`, `project/save`).
 - **Reading view frames is not supported** (`405`). The underlying Editor API
   offers no read path for them, and returning an empty list would be a lie.
 - **Nothing reaches disk on its own.** Every write mutates the Editor's
-  in-memory project only. Call `POST /api/game/save` (or press Ctrl+S in the
+  in-memory project only. Call `POST /api/project/save` (or press Ctrl+S in the
   Editor) or the changes are lost when the Editor closes.
+
+### `/api/game/*` is reserved
+
+Nothing is served under `/api/game/*` today, and saving the project lives under
+`/api/project/save` on purpose: `/api/game/*` is kept for controlling a
+**running** game.
+
+That is not hypothetical. When the game is launched from the Editor, both
+processes talk over a named pipe (`DebugController` / `IEngineCommunication` in
+`AGS.Editor`), which supports `START`, `SETBREAK`, `DELBREAK`, `RESUME`, `STEP`
+and `EXIT`, and reports the call stack back when execution breaks. So a future
+`POST /api/game/pause` or `/api/game/breakpoints` would belong on this same
+server.
+
+Two limits worth knowing before counting on it: the channel only exists when the
+game was started from the Editor, and it offers no variable inspection — it is
+debugger control, not game-state manipulation.
 
 ### What the AGS API does not allow
 
