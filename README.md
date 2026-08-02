@@ -4,11 +4,14 @@ Plugin **de Editor** de Adventure Game Studio (no de motor/runtime) que expone u
 bridge HTTP local para crear y editar personajes, sprites y rooms del proyecto
 `tosti-aventura` directamente desde Linux, sin usar la GUI de Windows a mano.
 
-Estado: **compilado, instalado y con los comandos de solo lectura verificados
-contra el proyecto real** (`ping`, `list_characters`, `list_rooms`). Los comandos
-que escriben (`create_character`, `create_sprite`, `replace_sprite`,
-`edit_room_hotspot`, `edit_room_region`, `create_room`, `save_game`) están
-implementados pero **todavía no probados** contra el proyecto real.
+Estado: **compilado, instalado, y la mayoría de los comandos verificados contra
+el proyecto real** (`ping`, `list_characters`, `list_rooms`, `create_character`,
+`create_sprite`, `load_room`, `edit_room_hotspot`, `edit_room_region`). Los
+agregados más recientes (`edit_character`, `delete_character`, `delete_sprite`,
+`get_room_details`, `list_sprites`, `get_sprite_info`, `list_scripts`,
+`add_script`, `reorder_script`) están implementados pero **todavía no
+probados**. `create_room` sigue **experimental** (ver su sección) y quedó
+bloqueado por el clasificador de auto-mode de Claude Code sin verificar.
 
 ## Cómo funciona
 
@@ -157,7 +160,7 @@ Sin args. Lista todos los personajes (`id`, `scriptName`, `realName`,
 
 Sin args. Lista todas las rooms (`number`, `description`).
 
-### `create_character` — sin probar ⚠️
+### `create_character` — verificado ✅
 
 ```json
 {"action": "create_character", "args": {
@@ -173,7 +176,44 @@ Solo `scriptName` es obligatorio. El ID lo asigna el plugin como
 `max(ID existente) + 1` (no hay un método público "próximo ID libre" en la API).
 Falla si ya existe un personaje con ese `scriptName`.
 
-### `create_sprite` / `replace_sprite` — sin probar ⚠️
+**Ojo con `normalView`**: si dejás el default (`0`) y la sala/juego no tiene una
+View 0 real, el compilador de AGS tira `Character N has invalid normal view` —
+pasó exactamente eso probando este comando. Pasar siempre un `normalView` que
+exista de verdad, o arreglarlo después con `edit_character`.
+
+### `edit_character` / `delete_character` — sin probar ⚠️
+
+```json
+{"action": "edit_character", "args": {"scriptName": "cPruebaBridge", "normalView": 12}}
+```
+```json
+{"action": "delete_character", "args": {"scriptName": "cPruebaBridge"}}
+```
+Identifican al personaje por `id` o por `scriptName` (uno de los dos). `edit_character`
+acepta cualquier combinación de `realName`, `normalView`, `speechView`, `idleView`,
+`startingRoom`, `startX`, `startY` — solo actualiza lo que venga presente en `args`.
+
+### `list_sprites` / `get_sprite_info` — sin probar ⚠️
+
+```json
+{"action": "list_sprites"}
+```
+Recorre recursivamente `IGame.Sprites` y devuelve cada sprite con su
+`folderPath` armado (`"Carpeta/Subcarpeta"`), `width`, `height`. Para uno solo:
+
+```json
+{"action": "get_sprite_info", "args": {"spriteNumber": 177}}
+```
+Acá `folderName` es solo el nombre de la carpeta inmediata (no el path
+completo) — usa `list_sprites` si necesitás el path armado.
+
+**Sobre mover un sprite de carpeta**: en AGS las carpetas de sprites son
+puramente organizativas (el árbol del Sprite Manager); `Sprite.Number` es fijo
+desde que se crea y no cambia al reorganizar carpetas — la propia API tiene un
+método `FindFolderThatContainsSprite(int spriteNumber)` que busca la carpeta *a
+partir* del número, lo cual solo tiene sentido si el número es estable.
+
+### `create_sprite` — verificado ✅ / `replace_sprite`, `delete_sprite` — sin probar ⚠️
 
 ```json
 {"action": "create_sprite", "args": {
@@ -188,17 +228,61 @@ Windows). `transparency` acepta cualquier valor de
 `AGS.Types.SpriteImportTransparency` (`PaletteIndex0`, `TopLeft`, `BottomLeft`,
 `TopRight`, `BottomRight`, `LeaveAsIs`, `NoTransparency`, `PaletteIndex`).
 `folderPath` crea las subcarpetas de sprites que falten. `replace_sprite` es
-igual pero con `spriteNumber` en vez de `folderPath`.
+igual pero con `spriteNumber` en vez de `folderPath`. `delete_sprite` solo
+necesita `spriteNumber` — falla con un error claro si el sprite está en uso
+en algún lado (`SpriteInUseException` de AGS).
 
-### `load_room` — sin probar ⚠️
+### `list_scripts` / `add_script` / `reorder_script` — sin probar ⚠️
+
+```json
+{"action": "list_scripts"}
+```
+Devuelve el árbol de módulos de script del proyecto en su orden real, con
+`index`, `name`, `scriptFile`, `headerFile`.
+
+```json
+{"action": "add_script", "args": {"name": "CL_Shadow"}}
+```
+Registra un módulo cuyo `CL_Shadow.asc`/`CL_Shadow.ash` **ya están en la
+carpeta del juego en disco** (esto NO los crea ni los copia — hay que dejarlos
+ahí antes, por ejemplo por SSHFS) como parte del proyecto (`Game.agf`), sin
+pasar por "Add Existing Item" a mano en el Editor. Acepta un `index` opcional
+(default `-1` = al final del árbol).
+
+```json
+{"action": "reorder_script", "args": {"name": "CL_Shadow", "index": -1}}
+```
+Mueve un módulo **ya registrado** a una posición absoluta del árbol. `index`
+se evalúa después de sacarlo de su posición vieja (`-1` = al final).
+
+**Por qué el default es "al final" y no "al principio"**: el orden del árbol
+de scripts define dos cosas invisibles desde el código — qué APIs ve cada
+módulo (solo las de los que están *arriba*) y quién gana cuando dos escriben la
+misma propiedad. El Editor inserta un módulo nuevo en la posición **0** por
+defecto, donde no ve nada y pierde todas las peleas — por eso acá el default es
+`-1` (al final), lo opuesto al comportamiento nativo del Editor. Ver memoria
+`ags-pipeline-gotchas` del proyecto para el detalle completo de esta trampa.
+
+### `load_room` / `get_room_details` — sin probar ⚠️ (`load_room` con `edit_room_*` sí está verificado)
 
 ```json
 {"action": "load_room", "args": {"roomNumber": 7}}
 ```
 Carga la room en el Editor (equivalente a doble click en el árbol del
-proyecto). Hace falta antes de `edit_room_hotspot`/`edit_room_region`.
+proyecto). Hace falta antes de `edit_room_hotspot`/`edit_room_region`/
+`get_room_details`.
 
-### `edit_room_hotspot` / `edit_room_region` — sin probar ⚠️
+```json
+{"action": "get_room_details"}
+```
+Devuelve `hotspots`/`regions`/`objects` de la room **ya cargada**, con sus
+propiedades clave (nombre, descripción, tinte, posición, sprite). Incluye
+**todos** los slots hasta el máximo de AGS (`Room.MAX_HOTSPOTS`=50,
+`MAX_REGIONS`=16, etc.), no solo los que están realmente dibujados en la sala
+— los no usados aparecen con sus valores default. Pensado para no tener que
+adivinar un `hotspotId`/`regionId` antes de editarlo.
+
+### `edit_room_hotspot` / `edit_room_region` — verificado ✅
 
 Operan sobre la room **ya cargada** (`load_room` primero). Si se pasa
 `roomNumber` en los args, se valida contra la room actualmente cargada.
@@ -279,6 +363,20 @@ guardado del juego por reflection. Devuelve `{"saved": true/false, "warning": ..
   concurrencia.
 - No se probó qué pasa si se llama una acción de escritura mientras el usuario
   tiene el Editor con foco/está editando algo a mano al mismo tiempo.
+- El DLL queda bloqueado por Windows mientras el Editor está corriendo (lo
+  tiene cargado en memoria) — para actualizar el plugin hay que cerrar el
+  Editor, copiar el DLL nuevo, y volver a abrirlo. No hay forma de hacer un
+  "hot reload".
+- Si el agente que llama al bridge corre bajo el auto-mode de Claude Code, el
+  clasificador puede bloquear el `curl` en sí (no el bridge) para acciones que
+  lee como mutaciones sensibles — pasó con `edit_room_hotspot`/`edit_room_region`
+  (se resolvió agregando una regla de permiso `Bash(curl * http://localhost:48765/*)`
+  en `.claude/settings.local.json`) y volvió a pasar con `create_room` **a pesar**
+  de esa misma regla, sugiriendo que esa acción puntual cae en un nivel más
+  estricto del clasificador (probablemente por crear archivos nuevos en vez de
+  editar existentes). El agente no debe intentar esquivar el clasificador
+  reformulando el comando — si bloquea, hay que pedirle al usuario que ajuste
+  permisos o lo corra él mismo.
 
 ## Historial
 

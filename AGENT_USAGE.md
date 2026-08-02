@@ -43,11 +43,20 @@ Correrlos antes de crear algo (personaje, sprite, room) para no pisar un
 |---|---|---|
 | `ping` | — | health check + contexto (juego, cantidad de rooms/personajes, room cargada) |
 | `list_characters` | — | |
-| `list_rooms` | — | |
 | `create_character` | `scriptName` | falla si el `scriptName` ya existe |
+| `edit_character` | `id` o `scriptName` | identifica el personaje por cualquiera de los dos |
+| `delete_character` | `id` o `scriptName` | ídem |
+| `list_sprites` | — | recorre todas las carpetas, devuelve `folderPath` armado (`"A/B/C"`) |
+| `get_sprite_info` | `spriteNumber` | `folderName` es solo la carpeta inmediata, no el path completo |
 | `create_sprite` | `imagePath` | `imagePath` es una ruta **de Windows** (`C:\...`), no la ruta del mount Linux |
 | `replace_sprite` | `spriteNumber`, `imagePath` | ídem |
-| `load_room` | `roomNumber` | necesario antes de `edit_room_*` |
+| `delete_sprite` | `spriteNumber` | falla si el sprite está en uso (excepción con el reporte) |
+| `list_scripts` | — | orden real del árbol de scripts, con su `index` |
+| `add_script` | `name` | el `.asc`/`.ash` YA tienen que estar en la carpeta del juego en disco; `index` opcional (default `-1` = al final) — ver §5 |
+| `reorder_script` | `name`, `index` | mueve un módulo ya registrado; el `index` se evalúa una vez que ya se sacó de su posición vieja |
+| `list_rooms` | — | |
+| `load_room` | `roomNumber` | necesario antes de `edit_room_*`/`get_room_details` |
+| `get_room_details` | — | hotspots/regiones/objetos de la room cargada — incluye TODOS los slots (hasta el máximo de AGS), no solo los usados |
 | `edit_room_hotspot` | `hotspotId` | requiere `load_room` de esa sala primero |
 | `edit_room_region` | `regionId` | ídem — ver nombres de propiedad abajo |
 | `create_room` | `roomNumber` | **experimental**, ver §5 |
@@ -86,7 +95,7 @@ mano la lógica interna del Editor y usa reflection para el paso que escribe el
    cambió algo interno de la versión de AGS instalada — no reintentar variando
    los args, es un problema de compatibilidad, no de uso.
 
-## 6. Qué hacer si algo fallla
+## 6. Qué hacer si algo falla
 
 - `{"ok": false, "error": "..."}` con mensaje claro → error de uso (falta un
   arg, `scriptName`/número duplicado, room no cargada). Corregir y reintentar.

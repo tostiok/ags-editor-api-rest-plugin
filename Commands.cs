@@ -28,10 +28,19 @@ namespace ClaudeBridge
                 case "ping": return Ping();
                 case "list_characters": return ListCharacters();
                 case "create_character": return CreateCharacter(args);
+                case "edit_character": return EditCharacter(args);
+                case "delete_character": return DeleteCharacter(args);
+                case "list_sprites": return ListSprites();
+                case "get_sprite_info": return GetSpriteInfo(args);
                 case "create_sprite": return CreateSprite(args);
                 case "replace_sprite": return ReplaceSprite(args);
+                case "delete_sprite": return DeleteSprite(args);
+                case "list_scripts": return ListScripts();
+                case "add_script": return AddScript(args);
+                case "reorder_script": return ReorderScript(args);
                 case "list_rooms": return ListRooms();
                 case "load_room": return LoadRoom(args);
+                case "get_room_details": return GetRoomDetails();
                 case "edit_room_hotspot": return EditRoomHotspot(args);
                 case "edit_room_region": return EditRoomRegion(args);
                 case "create_room": return CreateRoom(args);
@@ -102,9 +111,93 @@ namespace ClaudeBridge
             return new Dictionary<string, object> { { "id", character.ID }, { "scriptName", character.ScriptName } };
         }
 
+        private Character FindCharacter(Dictionary<string, object> args)
+        {
+            IList<Character> characters = _editor.CurrentGame.Characters;
+            if (args.ContainsKey("id"))
+            {
+                int id = RequireInt(args, "id");
+                Character c = characters.FirstOrDefault(ch => ch.ID == id);
+                if (c == null) throw new InvalidOperationException("No existe el personaje con id " + id);
+                return c;
+            }
+            if (args.ContainsKey("scriptName"))
+            {
+                string name = RequireString(args, "scriptName");
+                Character c = characters.FirstOrDefault(ch => string.Equals(ch.ScriptName, name, StringComparison.OrdinalIgnoreCase));
+                if (c == null) throw new InvalidOperationException("No existe el personaje '" + name + "'");
+                return c;
+            }
+            throw new InvalidOperationException("Hace falta 'id' o 'scriptName' para identificar el personaje.");
+        }
+
+        private object EditCharacter(Dictionary<string, object> args)
+        {
+            Character c = FindCharacter(args);
+            if (args.ContainsKey("realName")) c.RealName = GetString(args, "realName", c.RealName);
+            if (args.ContainsKey("normalView")) c.NormalView = GetInt(args, "normalView", c.NormalView);
+            if (args.ContainsKey("speechView")) c.SpeechView = GetInt(args, "speechView", c.SpeechView);
+            if (args.ContainsKey("idleView")) c.IdleView = GetInt(args, "idleView", c.IdleView);
+            if (args.ContainsKey("startingRoom")) c.StartingRoom = GetInt(args, "startingRoom", c.StartingRoom);
+            if (args.ContainsKey("startX")) c.StartX = GetInt(args, "startX", c.StartX);
+            if (args.ContainsKey("startY")) c.StartY = GetInt(args, "startY", c.StartY);
+            return new Dictionary<string, object> { { "id", c.ID }, { "scriptName", c.ScriptName } };
+        }
+
+        private object DeleteCharacter(Dictionary<string, object> args)
+        {
+            Character c = FindCharacter(args);
+            _editor.CurrentGame.Characters.Remove(c);
+            return new Dictionary<string, object> { { "deleted", true }, { "id", c.ID }, { "scriptName", c.ScriptName } };
+        }
+
         // ---------------------------------------------------------------
         // Sprites
         // ---------------------------------------------------------------
+
+        private object ListSprites()
+        {
+            List<object> result = new List<object>();
+            CollectSprites(_editor.CurrentGame.Sprites, "", result);
+            return result;
+        }
+
+        private static void CollectSprites(ISpriteFolder folder, string path, List<object> result)
+        {
+            foreach (Sprite s in folder.Sprites)
+            {
+                result.Add(new Dictionary<string, object>
+                {
+                    { "number", s.Number },
+                    { "folderPath", path },
+                    { "width", s.Width },
+                    { "height", s.Height }
+                });
+            }
+            foreach (ISpriteFolder sub in folder.SubFolders)
+            {
+                string subPath = string.IsNullOrEmpty(path) ? sub.Name : path + "/" + sub.Name;
+                CollectSprites(sub, subPath, result);
+            }
+        }
+
+        private object GetSpriteInfo(Dictionary<string, object> args)
+        {
+            int spriteNumber = RequireInt(args, "spriteNumber");
+            Sprite sprite = _editor.CurrentGame.Sprites.FindSpriteByID(spriteNumber, true);
+            if (sprite == null) throw new InvalidOperationException("No existe el sprite " + spriteNumber);
+            SpriteFolder folder = _editor.CurrentGame.Sprites.FindFolderThatContainsSprite(spriteNumber);
+
+            return new Dictionary<string, object>
+            {
+                { "number", sprite.Number },
+                { "width", sprite.Width },
+                { "height", sprite.Height },
+                // Solo el nombre de la carpeta inmediata que lo contiene, no el path
+                // completo (para eso usar list_sprites, que arma el path recursivamente).
+                { "folderName", folder != null ? folder.Name : null }
+            };
+        }
 
         private object CreateSprite(Dictionary<string, object> args)
         {
@@ -132,6 +225,13 @@ namespace ClaudeBridge
                 _editor.ChangeSpriteImage(spriteNumber, bitmap, transparency, useAlpha);
             }
             return new Dictionary<string, object> { { "spriteNumber", spriteNumber } };
+        }
+
+        private object DeleteSprite(Dictionary<string, object> args)
+        {
+            int spriteNumber = RequireInt(args, "spriteNumber");
+            _editor.DeleteSprite(spriteNumber);
+            return new Dictionary<string, object> { { "deleted", true }, { "spriteNumber", spriteNumber } };
         }
 
         private ISpriteFolder FindOrCreateSpriteFolder(string path)
@@ -162,6 +262,85 @@ namespace ClaudeBridge
         }
 
         // ---------------------------------------------------------------
+        // Modulos de script (.asc/.ash) del proyecto
+        // ---------------------------------------------------------------
+
+        // El orden de este arbol importa en runtime: ver ags-pipeline-gotchas en
+        // memoria. Un modulo nuevo insertado en la posicion 0 no ve las APIs de
+        // ningun otro modulo y pierde cualquier pelea por una propiedad
+        // compartida con los que estan mas abajo en el arbol. Por eso AddAt usa
+        // -1 (= al final) como default en vez de insertar al principio.
+
+        private object ListScripts()
+        {
+            ScriptsAndHeaders scripts = _editor.CurrentGame.ScriptsAndHeaders;
+            List<object> result = new List<object>();
+            for (int i = 0; i < scripts.Count; i++)
+            {
+                ScriptAndHeader sh = scripts[i];
+                result.Add(new Dictionary<string, object>
+                {
+                    { "index", i },
+                    { "name", sh.Name },
+                    { "scriptFile", sh.Script != null ? sh.Script.FileName : null },
+                    { "headerFile", sh.Header != null ? sh.Header.FileName : null }
+                });
+            }
+            return result;
+        }
+
+        // Registra un .asc/.ash que YA esta en disco (en la carpeta del juego)
+        // como modulo del proyecto, sin pasar por "Add Existing Item" a mano en
+        // el Editor. "name" es el nombre sin extension (ej. "CL_Shadow" para
+        // CL_Shadow.asc/CL_Shadow.ash). "index": -1 (default) = al final del
+        // arbol; 0 = al principio (evitar salvo que sepas lo que haces, ver
+        // arriba).
+        private object AddScript(Dictionary<string, object> args)
+        {
+            string name = RequireString(args, "name");
+            string ascFileName = name + ".asc";
+            string ashFileName = name + ".ash";
+
+            ScriptsAndHeaders scripts = _editor.CurrentGame.ScriptsAndHeaders;
+            if (scripts.GetScriptAndHeaderByFilename(ascFileName) != null)
+                throw new InvalidOperationException("Ya hay un modulo de script '" + name + "' registrado.");
+
+            string gameDir = _editor.CurrentGame.DirectoryPath;
+            string ascPath = Path.Combine(gameDir, ascFileName);
+            string ashPath = Path.Combine(gameDir, ashFileName);
+            if (!File.Exists(ascPath)) throw new InvalidOperationException("No existe " + ascPath);
+            if (!File.Exists(ashPath)) throw new InvalidOperationException("No existe " + ashPath);
+
+            Script header = new Script(ashFileName, File.ReadAllText(ashPath), true);
+            Script script = new Script(ascFileName, File.ReadAllText(ascPath), false);
+            ScriptAndHeader scriptAndHeader = new ScriptAndHeader(header, script);
+
+            int index = GetInt(args, "index", -1);
+            scripts.AddAt(scriptAndHeader, index);
+
+            return new Dictionary<string, object> { { "name", name }, { "index", index == -1 ? scripts.Count - 1 : index } };
+        }
+
+        // Mueve un modulo YA registrado a una posicion absoluta del arbol.
+        // "index" se evalua DESPUES de sacarlo de su posicion vieja: 0 = primero,
+        // -1 = al final (recomendado, ver nota arriba de esta seccion).
+        private object ReorderScript(Dictionary<string, object> args)
+        {
+            string name = RequireString(args, "name");
+            string ascFileName = name + ".asc";
+
+            ScriptsAndHeaders scripts = _editor.CurrentGame.ScriptsAndHeaders;
+            ScriptAndHeader sh = scripts.GetScriptAndHeaderByFilename(ascFileName);
+            if (sh == null) throw new InvalidOperationException("No hay un modulo de script '" + name + "' registrado.");
+
+            int index = RequireInt(args, "index");
+            scripts.Remove(sh);
+            scripts.AddAt(sh, index);
+
+            return new Dictionary<string, object> { { "name", name }, { "index", index == -1 ? scripts.Count - 1 : index } };
+        }
+
+        // ---------------------------------------------------------------
         // Rooms existentes
         // ---------------------------------------------------------------
 
@@ -180,6 +359,52 @@ namespace ClaudeBridge
             IRoom room = FindRoom(roomNumber);
             bool loaded = _editor.RoomController.LoadRoom(room);
             return new Dictionary<string, object> { { "loaded", loaded }, { "roomNumber", roomNumber } };
+        }
+
+        private object GetRoomDetails()
+        {
+            ILoadedRoom room = _editor.RoomController.CurrentRoom;
+            if (room == null)
+                throw new InvalidOperationException("No hay ninguna room cargada. Llama a load_room primero.");
+
+            // Incluye TODOS los slots (hasta Room.MAX_HOTSPOTS/MAX_REGIONS), no solo
+            // los que estan realmente dibujados en la sala - los no usados aparecen
+            // con sus valores default (nombre vacio, tinte apagado, etc.).
+            return new Dictionary<string, object>
+            {
+                { "roomNumber", room.Number },
+                { "width", room.Width },
+                { "height", room.Height },
+                { "hotspots", room.Hotspots.Select(h => new Dictionary<string, object>
+                    {
+                        { "id", h.ID },
+                        { "name", h.Name },
+                        { "description", h.Description },
+                        { "walkToX", h.WalkToPoint.X },
+                        { "walkToY", h.WalkToPoint.Y }
+                    }).ToList() },
+                { "regions", room.Regions.Select(r => new Dictionary<string, object>
+                    {
+                        { "id", r.ID },
+                        { "tintEnabled", r.UseColourTint },
+                        { "redTint", r.RedTint },
+                        { "greenTint", r.GreenTint },
+                        { "blueTint", r.BlueTint },
+                        { "tintSaturation", r.TintSaturation },
+                        { "tintLuminance", r.TintLuminance },
+                        { "lightLevel", r.LightLevel }
+                    }).ToList() },
+                { "objects", room.Objects.Select(o => new Dictionary<string, object>
+                    {
+                        { "id", o.ID },
+                        { "name", o.Name },
+                        { "description", o.Description },
+                        { "x", o.StartX },
+                        { "y", o.StartY },
+                        { "image", o.Image },
+                        { "visible", o.Visible }
+                    }).ToList() }
+            };
         }
 
         private object EditRoomHotspot(Dictionary<string, object> args)
