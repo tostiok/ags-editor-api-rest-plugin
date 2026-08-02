@@ -15,6 +15,7 @@ namespace ClaudeBridge
     {
         private readonly HttpListener _listener;
         private readonly CommandHandler _handler;
+        private readonly RestRouter _restRouter;
         private readonly TokenStore _tokenStore;
         private readonly Thread _thread;
         private readonly JavaScriptSerializer _json = new JavaScriptSerializer();
@@ -27,6 +28,7 @@ namespace ClaudeBridge
         public BridgeServer(CommandHandler handler, int basePort, int maxAttempts, TokenStore tokenStore)
         {
             _handler = handler;
+            _restRouter = new RestRouter(handler);
             _tokenStore = tokenStore;
 
             // "localhost" (ni "127.0.0.1" ni "+") es el prefijo que HttpListener
@@ -95,6 +97,14 @@ namespace ClaudeBridge
 
         private void HandleRequest(HttpListenerContext context)
         {
+            // /api/* es la API REST (ver RestRouter) - se chequea antes que
+            // nada porque usa todos los verbos, incluido GET.
+            if (RestRouter.IsApiPath(context.Request.Url.AbsolutePath))
+            {
+                HandleRest(context);
+                return;
+            }
+
             // GET sirve la pagina del afinador de capas y los PNG que vuelca
             // export_room_assets - separado del protocolo JSON de accion/args
             // que usan POST, y sin CORS porque todo queda en el mismo origen
@@ -147,6 +157,48 @@ namespace ClaudeBridge
 
             byte[] buffer = Encoding.UTF8.GetBytes(responseBody);
             context.Response.StatusCode = statusCode;
+            context.Response.ContentType = "application/json";
+            context.Response.ContentLength64 = buffer.Length;
+            context.Response.OutputStream.Write(buffer, 0, buffer.Length);
+            context.Response.OutputStream.Close();
+        }
+
+        // A diferencia del RPC (que siempre responde 200/400 con {"ok":...}),
+        // REST usa el status HTTP como senal principal y devuelve el recurso
+        // directamente en el body (o {"error": "..."} si algo fallo).
+        private void HandleRest(HttpListenerContext context)
+        {
+            if (!IsAuthorized(context))
+            {
+                RejectUnauthorized(context);
+                return;
+            }
+
+            RestRouter.RestResponse response;
+            try
+            {
+                Dictionary<string, object> body = null;
+                if (context.Request.HasEntityBody)
+                {
+                    string raw;
+                    using (StreamReader reader = new StreamReader(context.Request.InputStream, context.Request.ContentEncoding ?? Encoding.UTF8))
+                    {
+                        raw = reader.ReadToEnd();
+                    }
+                    if (!string.IsNullOrEmpty(raw))
+                        body = _json.DeserializeObject(raw) as Dictionary<string, object>;
+                }
+
+                response = _restRouter.Handle(context.Request.HttpMethod, context.Request.Url.AbsolutePath, body);
+            }
+            catch (Exception ex)
+            {
+                response = new RestRouter.RestResponse(400,
+                    new Dictionary<string, object> { { "error", "Body JSON invalido: " + ex.Message } });
+            }
+
+            byte[] buffer = Encoding.UTF8.GetBytes(_json.Serialize(response.Body));
+            context.Response.StatusCode = response.StatusCode;
             context.Response.ContentType = "application/json";
             context.Response.ContentLength64 = buffer.Length;
             context.Response.OutputStream.Write(buffer, 0, buffer.Length);
