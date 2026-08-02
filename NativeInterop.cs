@@ -1,0 +1,137 @@
+using System;
+using System.Linq;
+using System.Reflection;
+using AGS.Types;
+
+namespace ClaudeBridge
+{
+    // Puente por reflection hacia las clases internas del namespace AGS.Editor
+    // (viven adentro de AGSEditor.exe, no son parte de AGS.Types que es lo unico
+    // que referenciamos en tiempo de compilacion). No hay API publica para crear
+    // una room nueva (no existe un IGame.CreateNewRoom() como si existe
+    // CreateNewView()), asi que esto reproduce a mano lo que hace
+    // RoomsComponent.CreateNewRoom() en el Editor real, llamando al mismo
+    // NativeProxy que usa el Editor para no reinventar el formato binario del
+    // .crm. Fragil por naturaleza: si una versión futura de AGS renombra estos
+    // miembros, esto deja de funcionar (fallo explicito, no silencioso).
+    internal static class NativeInterop
+    {
+        private static Assembly _editorAssembly;
+
+        private static Assembly EditorAssembly
+        {
+            get
+            {
+                if (_editorAssembly == null)
+                {
+                    _editorAssembly = AppDomain.CurrentDomain.GetAssemblies()
+                        .FirstOrDefault(a => a.GetName().Name == "AGSEditor");
+                    if (_editorAssembly == null)
+                        throw new InvalidOperationException("No se encontro el ensamblado AGSEditor cargado en el proceso.");
+                }
+                return _editorAssembly;
+            }
+        }
+
+        private static object GetNativeProxyInstance()
+        {
+            Type nativeProxyType = EditorAssembly.GetType("AGS.Editor.NativeProxy");
+            if (nativeProxyType == null)
+                throw new InvalidOperationException("No se encontro el tipo AGS.Editor.NativeProxy (¿cambio de version de AGS?).");
+
+            PropertyInfo instanceProp = nativeProxyType.GetProperty("Instance", BindingFlags.Public | BindingFlags.Static);
+            if (instanceProp == null)
+                throw new InvalidOperationException("NativeProxy no tiene una propiedad estatica publica 'Instance'.");
+
+            return instanceProp.GetValue(null, null);
+        }
+
+        // Escribe el .crm en blanco para una room nueva, exactamente como lo hace
+        // RoomsComponent.CreateNewRoom() para el caso "sin template" (Factory.
+        // NativeProxy.SaveDefaultRoom(room)). El objeto Room debe venir ya
+        // poblado (ver Commands.CreateRoom).
+        public static void SaveDefaultRoom(Room room)
+        {
+            object nativeProxy = GetNativeProxyInstance();
+            MethodInfo method = nativeProxy.GetType().GetMethod("SaveDefaultRoom", BindingFlags.Public | BindingFlags.Instance);
+            if (method == null)
+                throw new InvalidOperationException("NativeProxy no tiene un metodo publico 'SaveDefaultRoom(Room)'.");
+
+            method.Invoke(nativeProxy, new object[] { room });
+        }
+
+        // Intenta forzar el guardado del juego (Game.agf + lo que corresponda),
+        // igual que Ctrl+S en el Editor. Best-effort: si no se encuentra el
+        // camino interno, el llamador debe avisarle al usuario que guarde a mano.
+        public static bool TrySaveGame(IAGSEditor editor)
+        {
+            try
+            {
+                // AGSEditorController (lo que en verdad implementa IAGSEditor) tiene
+                // un campo/propiedad interna que apunta al AGSEditor real, que es
+                // quien tiene el metodo publico SaveGameFiles().
+                object controller = editor;
+                Type controllerType = controller.GetType();
+
+                object agsEditor = FindMemberOfType(controller, controllerType, "AGSEditor")
+                    ?? FindMemberOfType(controller, controllerType, "AGS.Editor.AGSEditor");
+
+                if (agsEditor == null) return false;
+
+                MethodInfo saveMethod = agsEditor.GetType().GetMethod("SaveGameFiles", BindingFlags.Public | BindingFlags.Instance);
+                if (saveMethod == null) return false;
+
+                object result = saveMethod.Invoke(agsEditor, null);
+                return !(result is bool) || (bool)result;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        // Busca, entre campos y propiedades (publicos o no) del objeto dado, el
+        // primero cuyo tipo se llame como se pide (sin namespace o con el
+        // namespace completo AGS.Editor.X).
+        private static object FindMemberOfType(object instance, Type type, string typeName)
+        {
+            const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+
+            foreach (PropertyInfo prop in type.GetProperties(flags))
+            {
+                if (prop.PropertyType.Name == typeName || prop.PropertyType.FullName == typeName)
+                {
+                    try { return prop.GetValue(instance, null); } catch { }
+                }
+            }
+            foreach (FieldInfo field in type.GetFields(flags))
+            {
+                if (field.FieldType.Name == typeName || field.FieldType.FullName == typeName)
+                {
+                    try { return field.GetValue(instance); } catch { }
+                }
+            }
+            return null;
+        }
+
+        // Intenta refrescar el arbol del proyecto para el componente de Rooms,
+        // asi la room nueva aparece sin tener que cerrar y reabrir el juego.
+        // Best-effort: si RoomsComponent no se puede castear a IEditorComponent
+        // por algun cambio de version, no rompe el resto de la operacion.
+        public static void TryRefreshRoomsTree(IAGSEditor editor)
+        {
+            try
+            {
+                IEditorComponent component = editor.RoomController as IEditorComponent;
+                if (component != null)
+                {
+                    editor.GUIController.RePopulateTreeView(component);
+                }
+            }
+            catch
+            {
+                // best-effort
+            }
+        }
+    }
+}

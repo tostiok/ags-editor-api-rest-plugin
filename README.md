@@ -1,0 +1,290 @@
+# ClaudeBridge — plugin de Editor de AGS controlable desde Linux
+
+Plugin **de Editor** de Adventure Game Studio (no de motor/runtime) que expone un
+bridge HTTP local para crear y editar personajes, sprites y rooms del proyecto
+`tosti-aventura` directamente desde Linux, sin usar la GUI de Windows a mano.
+
+Estado: **compilado, instalado y con los comandos de solo lectura verificados
+contra el proyecto real** (`ping`, `list_characters`, `list_rooms`). Los comandos
+que escriben (`create_character`, `create_sprite`, `replace_sprite`,
+`edit_room_hotspot`, `edit_room_region`, `create_room`, `save_game`) están
+implementados pero **todavía no probados** contra el proyecto real.
+
+## Cómo funciona
+
+AGS tiene dos tipos de plugin completamente distintos:
+
+- **Plugin de motor**: una DLL nativa que carga el *juego compilado* en runtime y
+  agrega funciones a AGScript. No es esto.
+- **Plugin de Editor**: una DLL **.NET** que carga el propio Editor (WinForms,
+  .NET Framework) al arrancar. Esto es lo que construimos acá.
+
+El Editor escanea `ags*.dll` en su propia carpeta de instalación al arrancar
+(`PluginsComponent.cs` en
+[`adventuregamestudio/ags`](https://github.com/adventuregamestudio/ags/blob/master/Editor/AGS.Editor/Components/PluginsComponent.cs)):
+
+- Si el nombre empieza con `ags.` pero NO con `ags.plugin.` → se ignora.
+- Si empieza con `ags.plugin.` → se carga como **plugin de editor** (.NET): busca
+  una clase que implemente `AGS.Types.IAGSEditorPlugin` con un constructor
+  `(IAGSEditor)`, y la instancia.
+- Cualquier otro `ags*.dll` → se intenta cargar como plugin de motor (nativo).
+
+Por eso el ensamblado se llama exactamente `ags.plugin.claudebridge.dll`.
+
+Una vez instanciado (`ClaudeBridgePlugin.cs`), el plugin levanta un
+`System.Net.HttpListener` en `http://localhost:48765/` (loopback, dentro del
+mismo proceso del Editor) y despacha comandos JSON contra la instancia real de
+`IAGSEditor` que le pasó el Editor.
+
+### Por qué el prefijo tiene que ser literalmente `localhost`
+
+`HttpListener` en Windows requiere una reserva de URL ACL (y por lo tanto
+privilegios de administrador) para escuchar en `http://+:puerto/`,
+`http://*:puerto/` o una IP/hostname arbitrario — **excepto** para el prefijo
+literal `http://localhost:puerto/`, que está exento. Por eso el código usa
+`"localhost"` y no `"127.0.0.1"` ni `"+"`.
+
+## Requisitos
+
+- AGS Editor **3.6.2** (el proyecto está guardado con `EditorVersion="3.6.2.20"`
+  en `Game.agf` — la versión 3.6.0 que también está instalada en la misma PC no
+  es la que importa).
+- .NET Framework 4.6 (ya viene con cualquier instalación de AGS 3.6.x, no hace
+  falta instalar nada en la Windows).
+- Para compilar en Linux: .NET SDK 8 (`~/.dotnet`, instalado sin sudo vía
+  `dotnet-install.sh`, no vía `apt`).
+
+## Estructura del proyecto
+
+```
+ags-editor-plugin/
+├── ClaudeBridge.csproj      # SDK-style, TargetFramework net46
+├── ClaudeBridgePlugin.cs    # IAGSEditorPlugin: arranca/para el BridgeServer
+├── BridgeServer.cs          # HttpListener + loop del hilo + JSON in/out
+├── Commands.cs              # Un método por acción (ping, create_character, ...)
+├── NativeInterop.cs         # Reflection hacia AGS.Editor.NativeProxy/AGSEditor
+└── lib/AGS.Types.dll        # Referencia (copiada de la instalación real de AGS)
+```
+
+Solo se referencia `AGS.Types.dll` en tiempo de compilación (las interfaces
+públicas: `IAGSEditor`, `IGame`, `Character`, `Room`, etc.). Las clases internas
+del namespace `AGS.Editor` (`NativeProxy`, `Factory`, `RoomsComponent`) viven
+dentro de `AGSEditor.exe` y se tocan por **reflection** en runtime, porque no
+hace falta (ni conviene) referenciar el `.exe` del Editor para compilar.
+
+## Compilar
+
+```bash
+export PATH="$HOME/.dotnet:$PATH"
+cd ~/projects/tosti/ags-editor-plugin
+dotnet build -c Release
+# genera bin/Release/net46/ags.plugin.claudebridge.dll
+```
+
+## Instalar
+
+Copiar el DLL compilado a la carpeta de instalación del Editor **3.6.2** (vía el
+mount SSHFS de la PC Windows):
+
+```bash
+cp bin/Release/net46/ags.plugin.claudebridge.dll \
+  "/home/kodear/mnt/tosti-adventure/C:/Program Files (x86)/Adventure Game Studio 3.6.2/"
+```
+
+El plugin se carga solo al **abrir** el Editor — si recompilás, hay que cerrar y
+volver a abrir el Editor para que tome el DLL nuevo (no hace falta cerrar el
+proyecto `.agf`, solo el proceso del Editor).
+
+### Verificar que cargó
+
+`Help > About` (Ayuda > Acerca de) en el Editor debe listar
+`ags.plugin.claudebridge.dll` bajo "Editor plugins loaded". Si no aparece, mirar
+si tiró un error al abrir el Editor (excepción no atrapada en el constructor del
+plugin) — `PluginsComponent` atrapa y muestra cualquier excepción en un diálogo.
+
+## Conectarse desde Linux
+
+El bridge solo escucha en loopback de la Windows, así que hace falta un túnel
+SSH (mismo host que usa el mount SSHFS):
+
+```bash
+ssh -f -N -L 48765:localhost:48765 tostiok@desktop-ck034iu.local
+```
+
+Después, pegarle con cualquier cliente HTTP:
+
+```bash
+curl -sS -X POST http://localhost:48765/ \
+  -H "Content-Type: application/json" \
+  -d '{"action":"ping"}'
+```
+
+## Protocolo
+
+POST a `http://localhost:48765/` con body:
+
+```json
+{"action": "nombre_accion", "args": {"clave": "valor"}}
+```
+
+Respuesta:
+
+```json
+{"ok": true, "result": {...}}
+```
+o
+```json
+{"ok": false, "error": "mensaje"}
+```
+
+## Comandos
+
+### `ping` — verificado ✅
+
+Sin args. Devuelve versión del Editor, carpeta del juego, cantidad de
+personajes/rooms y la room cargada actualmente (o `null`).
+
+```bash
+curl -sS -X POST http://localhost:48765/ -d '{"action":"ping"}'
+```
+
+### `list_characters` — verificado ✅
+
+Sin args. Lista todos los personajes (`id`, `scriptName`, `realName`,
+`startingRoom`, `startX`, `startY`, `normalView`).
+
+### `list_rooms` — verificado ✅
+
+Sin args. Lista todas las rooms (`number`, `description`).
+
+### `create_character` — sin probar ⚠️
+
+```json
+{"action": "create_character", "args": {
+  "scriptName": "cPruebaBridge",
+  "realName": "Prueba Bridge",
+  "normalView": 0,
+  "startingRoom": -1,
+  "startX": 160,
+  "startY": 120
+}}
+```
+Solo `scriptName` es obligatorio. El ID lo asigna el plugin como
+`max(ID existente) + 1` (no hay un método público "próximo ID libre" en la API).
+Falla si ya existe un personaje con ese `scriptName`.
+
+### `create_sprite` / `replace_sprite` — sin probar ⚠️
+
+```json
+{"action": "create_sprite", "args": {
+  "imagePath": "C:\\ruta\\completa\\en\\la\\Windows\\imagen.png",
+  "folderPath": "Opcional/Subcarpeta",
+  "transparency": "LeaveAsIs",
+  "useAlphaChannel": true
+}}
+```
+`imagePath` tiene que ser una ruta **de Windows** (el proceso corre en la
+Windows). `transparency` acepta cualquier valor de
+`AGS.Types.SpriteImportTransparency` (`PaletteIndex0`, `TopLeft`, `BottomLeft`,
+`TopRight`, `BottomRight`, `LeaveAsIs`, `NoTransparency`, `PaletteIndex`).
+`folderPath` crea las subcarpetas de sprites que falten. `replace_sprite` es
+igual pero con `spriteNumber` en vez de `folderPath`.
+
+### `load_room` — sin probar ⚠️
+
+```json
+{"action": "load_room", "args": {"roomNumber": 7}}
+```
+Carga la room en el Editor (equivalente a doble click en el árbol del
+proyecto). Hace falta antes de `edit_room_hotspot`/`edit_room_region`.
+
+### `edit_room_hotspot` / `edit_room_region` — sin probar ⚠️
+
+Operan sobre la room **ya cargada** (`load_room` primero). Si se pasa
+`roomNumber` en los args, se valida contra la room actualmente cargada.
+
+```json
+{"action": "edit_room_hotspot", "args": {
+  "hotspotId": 3, "name": "hDoorRight", "description": "Puerta derecha",
+  "walkToX": 500, "walkToY": 900
+}}
+```
+```json
+{"action": "edit_room_region", "args": {
+  "regionId": 2, "tintEnabled": true,
+  "tintRed": 40, "tintGreen": 30, "tintBlue": 60,
+  "tintSaturation": 60, "tintLuminance": 0, "lightLevel": 0
+}}
+```
+Ojo con los nombres: la API de **diseño** (`AGS.Types.RoomRegion`) no se llama
+igual que la API de **script** en runtime (`Region` en AGScript) — acá es
+`UseColourTint`/`RedTint`/`GreenTint`/`BlueTint`, no `TintEnabled`/`TintRed`/...
+(eso último es el nombre en AGScript, cosa que confundí al principio y corregí
+leyendo `RoomRegion.cs` del repo real).
+
+### `create_room` — EXPERIMENTAL, sin probar ⚠️⚠️
+
+```json
+{"action": "create_room", "args": {"roomNumber": 20, "width": 1920, "height": 1080}}
+```
+
+No hay ningún método público para crear una room nueva en la API de AGS (no
+existe un `CreateNewRoom()` como sí existe `IGame.CreateNewView()`). Esta acción
+reconstruye a mano la lógica real de `RoomsComponent.CreateNewRoom()` /
+`CreateEmptyRoom()` (código fuente de `adventuregamestudio/ags`) usando solo
+API pública para armar el objeto `Room`, pero el único paso que efectivamente
+escribe el binario `.crm` (`Factory.NativeProxy.SaveDefaultRoom(room)`) es
+`internal`, así que se invoca por **reflection** (`NativeInterop.SaveDefaultRoom`).
+
+Pasos que hace, en orden:
+1. Valida que no exista ya la room ni archivos `roomN.*` sueltos en disco.
+2. Arma el `Room` con los defaults del juego (`Settings.CustomResolution`,
+   `DefaultRoomMaskResolution`, `ColorDepth`, etc.), igual que el Editor.
+3. `NativeInterop.SaveDefaultRoom(room)` — escribe el `.crm` en blanco (mismo
+   código nativo que usa el Editor, por reflection).
+4. Escribe `roomN.asc` con el placeholder `// room script file`.
+5. Agrega el `UnloadedRoom` a `IGame.Rooms` (in-memory).
+6. Intenta refrescar el árbol del proyecto (`NativeInterop.TryRefreshRoomsTree`,
+   best-effort).
+7. Intenta guardar el juego (`NativeInterop.TrySaveGame`, best-effort, también
+   por reflection porque `AGSEditor.SaveGameFiles()` es `internal`).
+
+**Si el paso 7 falla** (la respuesta trae `"gameSaved": false` y un
+`"warning"`), los archivos `.crm`/`.asc` ya están en disco pero la room **no
+está registrada en `Game.agf`** — hay que abrir el Editor y guardar a mano
+(Ctrl+S) antes de cerrar el proyecto, o se pierde la referencia (aunque los
+archivos queden huérfanos en el disco).
+
+**Lo que esto NO puede hacer**: pintar máscaras (walkable areas, regiones,
+hotspots) ni importar un background — `IRoomController` solo expone
+`GetAreaMaskPixel` (lectura). Una room creada así arranca con las máscaras en
+blanco que pone `SaveDefaultRoom`; el diseño real de la sala (fondo, áreas
+caminables, hotspots) sigue necesitando el Editor visual.
+
+### `save_game` — sin probar ⚠️
+
+Sin args. Igual al paso 7 de `create_room` pero standalone — intenta forzar un
+guardado del juego por reflection. Devuelve `{"saved": true/false, "warning": ...}`.
+
+## Limitaciones conocidas
+
+- **No hay API pública para crear rooms** ni para pintar sus máscaras — ver
+  `create_room` arriba. Esta es la parte más frágil de todo el bridge: depende
+  de nombres de miembros `internal` de `AGSEditor.exe` que podrían cambiar en
+  una versión futura de AGS (fallaría con una excepción clara, no en silencio).
+- El bridge no tiene autenticación ni TLS — asume que solo es alcanzable via el
+  túnel SSH a loopback, nunca expuesto en la red.
+- Un solo request a la vez de forma efectiva (el loop del `HttpListener` es
+  secuencial); no es un problema para este uso pero no está pensado para
+  concurrencia.
+- No se probó qué pasa si se llama una acción de escritura mientras el usuario
+  tiene el Editor con foco/está editando algo a mano al mismo tiempo.
+
+## Historial
+
+Investigado y construido en una sesión leyendo directamente el código fuente de
+[`adventuregamestudio/ags`](https://github.com/adventuregamestudio/ags) (no
+documentación de terceros) para confirmar qué es API pública real vs. qué
+necesita reflection. Ver memoria `ags-editor-claude-bridge` del proyecto para el
+resumen y `proyecto-real-es-ags-tosti-aventura` para contexto general del
+proyecto AGS.

@@ -1,0 +1,5 @@
+bin/
+obj/
+# DLL de terceros (parte de la instalación de AGS, no del código de este plugin).
+# Copiarla desde tu propia instalación de AGS antes de compilar, ver README.md.
+lib/*.dll

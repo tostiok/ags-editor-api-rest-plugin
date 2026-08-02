@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Plugin de Editor de AGS (.NET, no confundir con los plugins nativos de motor).
+    El nombre del ensamblado DEBE empezar con "ags.plugin." en minusculas: asi es
+    como PluginsComponent.cs (Editor/AGS.Editor/Components/PluginsComponent.cs en
+    adventuregamestudio/ags) distingue un plugin de editor (.NET) de uno de motor
+    (nativo) al escanear *.dll en la carpeta del Editor.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net46</TargetFramework>
+    <AssemblyName>ags.plugin.claudebridge</AssemblyName>
+    <RootNamespace>ClaudeBridge</RootNamespace>
+    <LangVersion>7.3</LangVersion>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.Web.Extensions" />
+    <!--
+      Solo necesitamos referenciar AGS.Types.dll (las interfaces publicas: IAGSEditor,
+      IGame, Character, Room, etc.). Las clases internas del Editor (NativeProxy,
+      Factory, RoomsComponent) viven adentro de AGSEditor.exe y las tocamos por
+      reflection en runtime (ya van a estar cargadas en el mismo proceso), asi que
+      no hace falta referenciar el .exe en tiempo de compilacion.
+    -->
+    <Reference Include="AGS.Types">
+      <HintPath>lib/AGS.Types.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+</Project>
