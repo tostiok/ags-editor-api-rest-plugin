@@ -34,10 +34,11 @@ namespace ClaudeBridge
 <body>
   <div id='sidebar'>
     <div class='hint'>Click izquierdo y arrastra una capa para mover su
-    posicion base (X/Y). Boton del medio y arrastra para pan, rueda del mouse
-    para zoom, doble click para reencuadrar la sala entera. El rectangulo
-    punteado es la ventana de camara simulada (sliders de abajo) - PxPos/PyPos
-    se escriben a mano y no pisan nada hasta que aplicas un cambio de capa.</div>
+    posicion base (X/Y) - mantene Shift para restringir el arrastre a un solo
+    eje. Boton del medio y arrastra para pan, rueda del mouse para zoom, doble
+    click para reencuadrar la sala entera. El rectangulo punteado es la
+    ventana de camara simulada (sliders de abajo) - PxPos/PyPos se escriben a
+    mano y no pisan nada hasta que aplicas un cambio de capa.</div>
     <h3>Sala</h3>
     <input id='roomNumberInput' type='number' placeholder='numero (vacio = actual)'>
     <button id='loadRoomBtn'>Cargar</button>
@@ -388,7 +389,7 @@ namespace ClaudeBridge
     var hit = hitTest(mx, my);
     if (hit) {
       state.selectedId = hit.id;
-      dragging = { obj: hit, startMouseX: mx, startMouseY: my, startX: hit.x, startY: hit.y, before: snapshotOf(hit) };
+      dragging = { obj: hit, startMouseX: mx, startMouseY: my, startX: hit.x, startY: hit.y, before: snapshotOf(hit), axisLock: null };
       renderLayerList();
       render();
     }
@@ -432,6 +433,22 @@ namespace ClaudeBridge
 
     var dxWorld = (mx - dragging.startMouseX) / state.view.zoom;
     var dyWorld = (my - dragging.startMouseY) / state.view.zoom;
+
+    // Shift restringe el arrastre a un solo eje. El eje se decide una vez
+    // (recien cuando el movimiento supera un umbral chico, para no trabarse
+    // en diagonal apenas empieza el drag) y se mantiene hasta soltar Shift,
+    // en vez de recalcularse cada frame (eso haria zigzaguear el eje elegido
+    // cerca de la diagonal).
+    if (ev.shiftKey) {
+      if (!dragging.axisLock && (Math.abs(dxWorld) > 3 || Math.abs(dyWorld) > 3)) {
+        dragging.axisLock = Math.abs(dxWorld) >= Math.abs(dyWorld) ? 'x' : 'y';
+      }
+      if (dragging.axisLock === 'x') dyWorld = 0;
+      else if (dragging.axisLock === 'y') dxWorld = 0;
+    } else {
+      dragging.axisLock = null;
+    }
+
     var kx = kFactor(parallaxFactor(dragging.obj.pxPos), state.roomW, state.camW);
     var ky = kFactor(parallaxFactor(dragging.obj.pyPos), state.roomH, state.camH);
     dragging.obj.x = Math.round(dragging.startX + dxWorld / kx);
