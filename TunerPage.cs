@@ -177,10 +177,11 @@ namespace ClaudeBridge
   <div id='sidebar'>
     <div class='hint'>Click izquierdo y arrastra una capa para mover su
     posicion base (X/Y) - mantene Shift para restringir el arrastre a un solo
-    eje. Boton del medio y arrastra para pan, rueda del mouse para zoom, doble
-    click para reencuadrar la sala entera. El rectangulo punteado es la
-    ventana de camara simulada (sliders de abajo) - PxPos/PyPos se escriben a
-    mano y no pisan nada hasta que aplicas un cambio de capa.</div>
+    eje. Boton del medio y arrastra para pan. Rueda del mouse sola = zoom de
+    camara (dolly, CL_Zoom); Ctrl+rueda = zoom de esta vista. Doble click
+    reencuadra la sala entera. El rectangulo punteado es la ventana de camara
+    simulada (sliders de abajo) - PxPos/PyPos se escriben a mano y no pisan
+    nada hasta que aplicas un cambio de capa.</div>
 
     <section>
       <h3>Sala</h3>
@@ -777,8 +778,17 @@ namespace ClaudeBridge
   // (mousedown ya hace preventDefault arriba, esto cubre el click en si).
   canvas.addEventListener('auxclick', function (ev) { if (ev.button === 1) ev.preventDefault(); });
 
+  // Rueda sola = zoom de camara (dolly, CL_Zoom) - la interaccion que
+  // realmente importa ac (ver como se mueve el parallax al hacer zoom).
+  // Ctrl+rueda = zoom de esta vista (pan/zoom del afinador, no toca el juego).
   canvas.addEventListener('wheel', function (ev) {
     ev.preventDefault();
+    if (!ev.ctrlKey) {
+      var currentZoom = parseFloat(document.getElementById('camZoomInput').value) || 1;
+      var zoomFactor = ev.deltaY < 0 ? 1.05 : 1 / 1.05;
+      applyCameraZoom(Math.max(0.1, Math.min(5, currentZoom * zoomFactor)));
+      return;
+    }
     var rect = canvas.getBoundingClientRect();
     var mx = ev.clientX - rect.left;
     var my = ev.clientY - rect.top;
@@ -893,14 +903,17 @@ namespace ClaudeBridge
     render();
   });
   // Shortcut de CL_Zoom: Camera.SetSize(Screen.Width/zoom, Screen.Height/zoom).
-  document.getElementById('camZoomInput').addEventListener('input', function (ev) {
-    var zoom = parseFloat(ev.target.value) || 1;
+  function applyCameraZoom(zoom) {
     state.camW = Math.round(NATIVE_CAM_W / zoom);
     state.camH = Math.round(NATIVE_CAM_H / zoom);
     document.getElementById('camWInput').value = state.camW;
     document.getElementById('camHInput').value = state.camH;
+    document.getElementById('camZoomInput').value = zoom.toFixed(2);
     updateCamRangeMax();
     render();
+  }
+  document.getElementById('camZoomInput').addEventListener('input', function (ev) {
+    applyCameraZoom(parseFloat(ev.target.value) || 1);
   });
 
   // Min/max manuales del recorrido de camara - independientes del rango
@@ -912,30 +925,50 @@ namespace ClaudeBridge
     if (v < min) rangeEl.value = min;
     if (v > max) rangeEl.value = max;
   }
+  // El recorrido de camara nunca puede salirse de la sala (la camara real de
+  // AGS se clampea siempre a [0, roomSize-camSize]) - si estos valores
+  // pudieran irse de ese rango, el rectangulo de limites del navegador queda
+  // dibujado fuera del canvas (escala fija a roomW/roomH) y sus manijas ya
+  // no se pueden volver a agarrar. Por eso min/max se clampean siempre a los
+  // limites fisicos, nunca solo el uno contra el otro.
   document.getElementById('camXMinInput').addEventListener('change', function (ev) {
     var camXRange = document.getElementById('camXRange');
-    camXRange.min = parseInt(ev.target.value, 10) || 0;
+    var maxAttr = parseInt(camXRange.max, 10) || 0;
+    var v = Math.max(0, Math.min(parseInt(ev.target.value, 10) || 0, maxAttr));
+    camXRange.min = v;
+    ev.target.value = v;
     clampRangeValue(camXRange);
     state.camX = parseInt(camXRange.value, 10);
     render();
   });
   document.getElementById('camXMaxInput').addEventListener('change', function (ev) {
     var camXRange = document.getElementById('camXRange');
-    camXRange.max = parseInt(ev.target.value, 10) || 0;
+    var minAttr = parseInt(camXRange.min, 10) || 0;
+    var roomLimit = Math.max(0, state.roomW - state.camW);
+    var v = Math.max(minAttr, Math.min(parseInt(ev.target.value, 10) || 0, roomLimit));
+    camXRange.max = v;
+    ev.target.value = v;
     clampRangeValue(camXRange);
     state.camX = parseInt(camXRange.value, 10);
     render();
   });
   document.getElementById('camYMinInput').addEventListener('change', function (ev) {
     var camYRange = document.getElementById('camYRange');
-    camYRange.min = parseInt(ev.target.value, 10) || 0;
+    var maxAttr = parseInt(camYRange.max, 10) || 0;
+    var v = Math.max(0, Math.min(parseInt(ev.target.value, 10) || 0, maxAttr));
+    camYRange.min = v;
+    ev.target.value = v;
     clampRangeValue(camYRange);
     state.camY = parseInt(camYRange.value, 10);
     render();
   });
   document.getElementById('camYMaxInput').addEventListener('change', function (ev) {
     var camYRange = document.getElementById('camYRange');
-    camYRange.max = parseInt(ev.target.value, 10) || 0;
+    var minAttr = parseInt(camYRange.min, 10) || 0;
+    var roomLimit = Math.max(0, state.roomH - state.camH);
+    var v = Math.max(minAttr, Math.min(parseInt(ev.target.value, 10) || 0, roomLimit));
+    camYRange.max = v;
+    ev.target.value = v;
     clampRangeValue(camYRange);
     state.camY = parseInt(camYRange.value, 10);
     render();
