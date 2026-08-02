@@ -177,11 +177,12 @@ namespace ClaudeBridge
   <div id='sidebar'>
     <div class='hint'>Click izquierdo y arrastra una capa para mover su
     posicion base (X/Y) - mantene Shift para restringir el arrastre a un solo
-    eje. Boton del medio y arrastra para pan. Rueda del mouse sola = zoom de
-    camara (dolly, CL_Zoom); Ctrl+rueda = zoom de esta vista. Doble click
-    reencuadra la sala entera. El rectangulo punteado es la ventana de camara
-    simulada (sliders de abajo) - PxPos/PyPos se escriben a mano y no pisan
-    nada hasta que aplicas un cambio de capa.</div>
+    eje. Ctrl+click izquierdo y arrastra mueve la camara simulada en vez de
+    una capa. Boton del medio y arrastra para pan de esta vista. Rueda del
+    mouse sola = zoom de esta vista; Ctrl+rueda = zoom de camara (dolly,
+    CL_Zoom). Doble click reencuadra la sala entera. El rectangulo punteado
+    es la ventana de camara simulada (sliders de abajo) - PxPos/PyPos se
+    escriben a mano y no pisan nada hasta que aplicas un cambio de capa.</div>
 
     <section>
       <h3>Sala</h3>
@@ -765,6 +766,13 @@ namespace ClaudeBridge
     }
     if (ev.button !== 0) return;
 
+    // Ctrl+click izquierdo mueve la camara simulada (no una capa) - mismo
+    // rango valido que el navegador (boundsRect(), min/max de los sliders).
+    if (ev.ctrlKey) {
+      dragging = { cameraPan: true, startMouseX: mx, startMouseY: my, startCamX: state.camX, startCamY: state.camY };
+      return;
+    }
+
     var hit = hitTest(mx, my);
     if (hit) {
       state.selectedId = hit.id;
@@ -778,12 +786,12 @@ namespace ClaudeBridge
   // (mousedown ya hace preventDefault arriba, esto cubre el click en si).
   canvas.addEventListener('auxclick', function (ev) { if (ev.button === 1) ev.preventDefault(); });
 
-  // Rueda sola = zoom de camara (dolly, CL_Zoom) - la interaccion que
-  // realmente importa ac (ver como se mueve el parallax al hacer zoom).
-  // Ctrl+rueda = zoom de esta vista (pan/zoom del afinador, no toca el juego).
+  // Ctrl+rueda = zoom de camara (dolly, CL_Zoom) - la interaccion que
+  // realmente importa (ver como se mueve el parallax al hacer zoom).
+  // Rueda sola = zoom de esta vista (pan/zoom del afinador, no toca el juego).
   canvas.addEventListener('wheel', function (ev) {
     ev.preventDefault();
-    if (!ev.ctrlKey) {
+    if (ev.ctrlKey) {
       var currentZoom = parseFloat(document.getElementById('camZoomInput').value) || 1;
       var zoomFactor = ev.deltaY < 0 ? 1.05 : 1 / 1.05;
       applyCameraZoom(Math.max(0.1, Math.min(5, currentZoom * zoomFactor)));
@@ -819,6 +827,18 @@ namespace ClaudeBridge
       return;
     }
 
+    if (dragging.cameraPan) {
+      var b = boundsRect();
+      var camDx = (mx - dragging.startMouseX) / state.view.zoom;
+      var camDy = (my - dragging.startMouseY) / state.view.zoom;
+      state.camX = Math.min(b.maxX, Math.max(b.minX, Math.round(dragging.startCamX + camDx)));
+      state.camY = Math.min(b.maxY, Math.max(b.minY, Math.round(dragging.startCamY + camDy)));
+      document.getElementById('camXRange').value = state.camX;
+      document.getElementById('camYRange').value = state.camY;
+      render();
+      return;
+    }
+
     var dxWorld = (mx - dragging.startMouseX) / state.view.zoom;
     var dyWorld = (my - dragging.startMouseY) / state.view.zoom;
 
@@ -846,7 +866,7 @@ namespace ClaudeBridge
 
   window.addEventListener('mouseup', function () {
     if (!dragging) return;
-    var wasPanning = dragging.panning;
+    var wasPanning = dragging.panning || dragging.cameraPan;
     var o = dragging.obj;
     var before = dragging.before;
     dragging = null;
