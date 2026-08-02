@@ -129,8 +129,9 @@ namespace ClaudeBridge
     background: #000;
     border: 1px solid var(--border);
     border-radius: var(--radius-sm);
-    cursor: crosshair;
+    cursor: grab;
   }
+  #navCanvas.dragging { cursor: grabbing; }
   .field { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 0; }
   .field span { font-size: 10.5px; color: var(--text-faint); text-transform: uppercase; letter-spacing: 0.04em; }
   .row { display: flex; gap: 8px; align-items: flex-end; }
@@ -497,13 +498,17 @@ namespace ClaudeBridge
       navDragging = 'move';
       navMoveTo(ev.clientX, ev.clientY);
     }
+    navCanvas.classList.add('dragging');
   });
   window.addEventListener('mousemove', function (ev) {
     if (!navDragging) return;
     if (navDragging === 'move') navMoveTo(ev.clientX, ev.clientY);
     else navResizeTo(navDragging, ev.clientX, ev.clientY);
   });
-  window.addEventListener('mouseup', function () { navDragging = false; });
+  window.addEventListener('mouseup', function () {
+    navDragging = false;
+    navCanvas.classList.remove('dragging');
+  });
 
   function renderLayerList() {
     var container = document.getElementById('layerList');
