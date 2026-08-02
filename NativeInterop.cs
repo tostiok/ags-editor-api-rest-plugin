@@ -119,6 +119,20 @@ namespace ClaudeBridge
             return (Bitmap)method.Invoke(nativeProxy, new object[] { room, backgroundNumber });
         }
 
+        // "Gets current Room's background in its native colour depth" (doc del
+        // metodo real) - a diferencia de GetRoomBackgroundForPreview, que es
+        // explicitamente "para preview" y podria aplicar algun ajuste (no
+        // confirmado cual) que lo haga divergir de lo que se ve en el Editor.
+        public static Bitmap ExportRoomBackground(Room room, int backgroundNumber)
+        {
+            object nativeProxy = GetNativeProxyInstance();
+            MethodInfo method = nativeProxy.GetType().GetMethod("ExportRoomBackground", BindingFlags.Public | BindingFlags.Instance);
+            if (method == null)
+                throw new InvalidOperationException("NativeProxy no tiene un metodo publico 'ExportRoomBackground(Room, int)'.");
+
+            return (Bitmap)method.Invoke(nativeProxy, new object[] { room, backgroundNumber });
+        }
+
         // Busca, entre campos y propiedades (publicos o no) del objeto dado, el
         // primero cuyo tipo se llame como se pide (sin namespace o con el
         // namespace completo AGS.Editor.X).

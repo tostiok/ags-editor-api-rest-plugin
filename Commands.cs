@@ -632,7 +632,7 @@ namespace ClaudeBridge
             Directory.CreateDirectory(exportDir);
 
             const string backgroundFile = "background.png";
-            using (Bitmap bg = NativeInterop.GetRoomBackgroundForPreview((Room)room, 0))
+            using (Bitmap bg = NativeInterop.ExportRoomBackground((Room)room, 0))
             {
                 bg.Save(Path.Combine(exportDir, backgroundFile), ImageFormat.Png);
             }
