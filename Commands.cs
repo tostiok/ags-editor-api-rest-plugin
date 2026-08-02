@@ -598,6 +598,7 @@ namespace ClaudeBridge
 
             if (args.ContainsKey("x")) obj.StartX = GetInt(args, "x", obj.StartX);
             if (args.ContainsKey("y")) obj.StartY = GetInt(args, "y", obj.StartY);
+            if (args.ContainsKey("visible")) obj.Visible = GetBool(args, "visible", obj.Visible);
             if (args.ContainsKey("pxPos")) SetCustomProperty(obj.Properties, "PxPos", GetInt(args, "pxPos", 0).ToString());
             if (args.ContainsKey("pyPos")) SetCustomProperty(obj.Properties, "PyPos", GetInt(args, "pyPos", 0).ToString());
             // BaselineOverridden es un flag independiente en esta version (no

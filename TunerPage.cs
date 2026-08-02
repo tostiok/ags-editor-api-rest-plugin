@@ -152,13 +152,14 @@ namespace ClaudeBridge
   .layer.selected { border-color: var(--accent-border); background: var(--accent-dim); }
   .layer-title {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     justify-content: space-between;
-    cursor: pointer;
     font-weight: 600;
     margin-bottom: 8px;
+    gap: 8px;
   }
-  .layer-title small { font-weight: 400; color: var(--text-faint); }
+  .layer-title small { font-weight: 400; color: var(--text-faint); margin-left: 6px; }
+  .visibility-btn { min-height: 26px; padding: 4px 10px; font-size: 11px; flex-shrink: 0; }
   .layer-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .layer-fields .field.full { grid-column: 1 / -1; }
 </style>
@@ -363,12 +364,31 @@ namespace ClaudeBridge
 
       var title = document.createElement('div');
       title.className = 'layer-title';
-      title.innerHTML = `<span>${o.name || ('obj ' + o.id)}</span><small>id ${o.id}</small>`;
-      title.addEventListener('click', function () {
+
+      var titleLabel = document.createElement('div');
+      titleLabel.innerHTML = `<span>${o.name || ('obj ' + o.id)}</span><small>id ${o.id}</small>`;
+      titleLabel.style.cursor = 'pointer';
+      titleLabel.addEventListener('click', function () {
         state.selectedId = o.id;
         renderLayerList();
         render();
       });
+      title.appendChild(titleLabel);
+
+      var visibleBtn = document.createElement('button');
+      visibleBtn.className = 'visibility-btn';
+      visibleBtn.textContent = o.visible ? 'Ocultar' : 'Mostrar';
+      visibleBtn.title = 'Mostrar/ocultar esta capa (se aplica al instante)';
+      visibleBtn.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        var before = snapshotOf(o);
+        o.visible = !o.visible;
+        render();
+        applyObject(o, before);
+        renderLayerList();
+      });
+      title.appendChild(visibleBtn);
+
       div.appendChild(title);
 
       var fields = document.createElement('div');
@@ -419,11 +439,11 @@ namespace ClaudeBridge
   }
 
   function snapshotOf(o) {
-    return { x: o.x, y: o.y, pxPos: o.pxPos, pyPos: o.pyPos, baseline: o.baseline, baselineTouched: o.baselineTouched };
+    return { x: o.x, y: o.y, pxPos: o.pxPos, pyPos: o.pyPos, baseline: o.baseline, baselineTouched: o.baselineTouched, visible: o.visible };
   }
 
   function editArgsFor(o) {
-    var args = { roomNumber: state.roomNumber, objectId: o.id, x: o.x, y: o.y, pxPos: o.pxPos, pyPos: o.pyPos };
+    var args = { roomNumber: state.roomNumber, objectId: o.id, x: o.x, y: o.y, pxPos: o.pxPos, pyPos: o.pyPos, visible: o.visible };
     if (o.baselineOverridden || o.baselineTouched) args.baseline = o.baseline;
     return args;
   }
@@ -445,6 +465,7 @@ namespace ClaudeBridge
   function restoreSnapshot(o, snap) {
     o.x = snap.x; o.y = snap.y; o.pxPos = snap.pxPos; o.pyPos = snap.pyPos;
     o.baseline = snap.baseline; o.baselineTouched = snap.baselineTouched;
+    o.visible = snap.visible;
   }
 
   function undo() {
