@@ -121,6 +121,9 @@ namespace ClaudeBridge
     font-weight: 600;
   }
   button.primary:hover { background: #71adff; }
+  button:disabled { opacity: 0.4; cursor: default; }
+  button:disabled:active { transform: none; }
+  button.primary:disabled { background: #303136; border-color: var(--border); color: var(--text-dim); }
   .mode-btn.active { background: var(--accent-dim); border-color: var(--accent-border); color: var(--accent); }
   #navCanvas {
     width: 100%;
@@ -159,6 +162,8 @@ namespace ClaudeBridge
   }
   .layer:hover { background: var(--card-hover); }
   .layer.selected { border-color: var(--accent-border); background: var(--accent-dim); }
+  .layer.dirty { border-color: rgba(255,184,77,0.5); }
+  .layer.dirty .layer-title small { color: #ffb84d; }
   .layer-title {
     display: flex;
     align-items: center;
@@ -191,6 +196,9 @@ namespace ClaudeBridge
         <button class='primary' id='loadRoomBtn' style='flex:0 0 auto;'>Cargar</button>
       </div>
       <div id='status'></div>
+      <div class='btn-row'>
+        <button id='saveBtn' class='primary' disabled>&#128190; Guardar</button>
+      </div>
       <div class='btn-row'>
         <button id='undoBtn' title='Ctrl+Z'>&#8630; Deshacer</button>
         <button id='redoBtn' title='Ctrl+Shift+Z'>&#8631; Rehacer</button>
@@ -267,8 +275,15 @@ namespace ClaudeBridge
   var navCtx = navCanvas.getContext('2d');
   var navDragging = false;
 
+  // Si el bridge tiene 'Requerir token' activo, la pagina solo carga con
+  // ?token=X en la URL (ver BridgeServer.IsAuthorized) - se reenvia ese mismo
+  // token como header en los POST de este mismo origen.
+  var authToken = new URLSearchParams(location.search).get('token');
+
   function post(action, args) {
-    return fetch('/', { method: 'POST', body: JSON.stringify({ action: action, args: args || {} }) })
+    var headers = { 'Content-Type': 'application/json' };
+    if (authToken) headers['Authorization'] = 'Bearer ' + authToken;
+    return fetch('/', { method: 'POST', headers: headers, body: JSON.stringify({ action: action, args: args || {} }) })
       .then(function (r) { return r.json(); })
       .then(function (j) {
         if (!j.ok) throw new Error(j.error);
@@ -531,13 +546,13 @@ namespace ClaudeBridge
     container.innerHTML = '';
     state.objects.forEach(function (o) {
       var div = document.createElement('div');
-      div.className = 'layer' + (o.id === state.selectedId ? ' selected' : '');
+      div.className = 'layer' + (o.id === state.selectedId ? ' selected' : '') + (o.dirty ? ' dirty' : '');
 
       var title = document.createElement('div');
       title.className = 'layer-title';
 
       var titleLabel = document.createElement('div');
-      titleLabel.innerHTML = `<span>${o.name || ('obj ' + o.id)}</span><small>id ${o.id}</small>`;
+      titleLabel.innerHTML = `<span>${o.name || ('obj ' + o.id)}</span><small>id ${o.id}${o.dirty ? ' • sin guardar' : ''}</small>`;
       titleLabel.style.cursor = 'pointer';
       titleLabel.addEventListener('click', function () {
         state.selectedId = o.id;
@@ -619,18 +634,25 @@ namespace ClaudeBridge
     return args;
   }
 
+  // Los cambios (drag, Aplicar, mostrar/ocultar, undo/redo) solo tocan el
+  // estado local y marcan el objeto dirty - no pisan nada en el Editor
+  // hasta que se aprieta Guardar (saveAll). Antes cada uno posteaba solo;
+  // eso generaba trafico constante mientras se iban probando posiciones.
+  function updateSaveButton() {
+    var dirtyCount = state.objects.filter(function (o) { return o.dirty; }).length;
+    var btn = document.getElementById('saveBtn');
+    btn.disabled = dirtyCount === 0;
+    btn.innerHTML = dirtyCount > 0 ? ('&#128190; Guardar (' + dirtyCount + ')') : '&#128190; Guardar';
+  }
+
   function applyObject(o, before) {
-    setStatus('Aplicando objeto ' + o.id + '...');
-    post('edit_room_object', editArgsFor(o))
-      .then(function () {
-        setStatus('Objeto ' + o.id + ' actualizado.');
-        if (o.baselineTouched) o.baselineOverridden = o.baseline > 0;
-        if (before) {
-          undoHistory.push({ objectId: o.id, before: before, after: snapshotOf(o) });
-          redoStack = [];
-        }
-      })
-      .catch(function (err) { setStatus(err.message, true); });
+    o.dirty = true;
+    if (before) {
+      undoHistory.push({ objectId: o.id, before: before, after: snapshotOf(o) });
+      redoStack = [];
+    }
+    updateSaveButton();
+    setStatus('Cambio pendiente de guardar (objeto ' + o.id + ').');
   }
 
   function restoreSnapshot(o, snap) {
@@ -645,15 +667,12 @@ namespace ClaudeBridge
     var o = state.objects.find(function (x) { return x.id === action.objectId; });
     if (!o) return;
     restoreSnapshot(o, action.before);
+    o.dirty = true;
     redoStack.push(action);
-    post('edit_room_object', editArgsFor(o))
-      .then(function () {
-        if (o.baselineTouched) o.baselineOverridden = o.baseline > 0;
-        setStatus('Deshecho: objeto ' + o.id + '.');
-        renderLayerList();
-        render();
-      })
-      .catch(function (err) { setStatus(err.message, true); });
+    updateSaveButton();
+    setStatus('Deshecho: objeto ' + o.id + ' (pendiente de guardar).');
+    renderLayerList();
+    render();
   }
 
   function redo() {
@@ -662,22 +681,44 @@ namespace ClaudeBridge
     var o = state.objects.find(function (x) { return x.id === action.objectId; });
     if (!o) return;
     restoreSnapshot(o, action.after);
+    o.dirty = true;
     undoHistory.push(action);
-    post('edit_room_object', editArgsFor(o))
-      .then(function () {
+    updateSaveButton();
+    setStatus('Rehecho: objeto ' + o.id + ' (pendiente de guardar).');
+    renderLayerList();
+    render();
+  }
+
+  function saveAll() {
+    var dirtyObjects = state.objects.filter(function (o) { return o.dirty; });
+    if (!dirtyObjects.length) { setStatus('Nada para guardar.'); return; }
+    setStatus('Guardando ' + dirtyObjects.length + ' objeto(s)...');
+    Promise.all(dirtyObjects.map(function (o) {
+      return post('edit_room_object', editArgsFor(o)).then(function () {
+        o.dirty = false;
         if (o.baselineTouched) o.baselineOverridden = o.baseline > 0;
-        setStatus('Rehecho: objeto ' + o.id + '.');
+      });
+    }))
+      .then(function () {
+        setStatus('Guardado (' + dirtyObjects.length + ' objeto(s)).');
+        updateSaveButton();
         renderLayerList();
-        render();
       })
       .catch(function (err) { setStatus(err.message, true); });
+  }
+  document.getElementById('saveBtn').addEventListener('click', saveAll);
+
+  // <img src> no puede llevar headers - si hay token, va como query string
+  // (BridgeServer.IsAuthorized tambien lo acepta ahi para GET).
+  function assetUrl(path) {
+    return authToken ? path + '?token=' + encodeURIComponent(authToken) : path;
   }
 
   function loadImages(assets) {
     var promises = [];
     var bg = new Image();
     promises.push(new Promise(function (resolve) { bg.onload = resolve; bg.onerror = resolve; }));
-    bg.src = '/assets/' + assets.relativeDir + '/' + assets.background;
+    bg.src = assetUrl('/assets/' + assets.relativeDir + '/' + assets.background);
     state.bgImage = bg;
 
     var spriteByNumber = {};
@@ -688,7 +729,7 @@ namespace ClaudeBridge
       if (!file) return;
       var img = new Image();
       promises.push(new Promise(function (resolve) { img.onload = resolve; img.onerror = resolve; }));
-      img.src = '/assets/' + assets.relativeDir + '/' + file;
+      img.src = assetUrl('/assets/' + assets.relativeDir + '/' + file);
       o.spriteImg = img;
     });
     return Promise.all(promises);
@@ -709,11 +750,13 @@ namespace ClaudeBridge
             pxPos: o.pxPos ? parseInt(o.pxPos, 10) : 0,
             pyPos: o.pyPos ? parseInt(o.pyPos, 10) : 0,
             baseline: o.baseline, baselineOverridden: o.baselineOverridden, baselineTouched: false,
+            dirty: false,
             spriteImg: null
           };
         });
         undoHistory = [];
         redoStack = [];
+        updateSaveButton();
         return post('export_room_assets', {});
       })
       .then(function (assets) { return loadImages(assets); })
