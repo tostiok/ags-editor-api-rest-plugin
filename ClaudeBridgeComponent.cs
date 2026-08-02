@@ -16,6 +16,10 @@ namespace ClaudeBridge
     {
         private const string TreeNodeId = "ClaudeBridge";
         private const string IconKey = "ClaudeBridgeIcon";
+        // Etiqueta visible. Los IDs de arriba quedan como estan a proposito:
+        // AGS persiste el layout de paneles por ComponentID/TreeNodeId, no por
+        // el texto, asi que renombrarlos moveria el panel de lugar sin motivo.
+        private const string DisplayName = "REST API";
 
         private readonly IAGSEditor _editor;
         private readonly TokenStore _tokenStore;
@@ -30,7 +34,7 @@ namespace ClaudeBridge
 
             editor.AddComponent(this);
             editor.GUIController.RegisterIcon(IconKey, CreateIcon());
-            editor.GUIController.ProjectTree.AddTreeRoot(this, TreeNodeId, "ClaudeBridge", IconKey);
+            editor.GUIController.ProjectTree.AddTreeRoot(this, TreeNodeId, DisplayName, IconKey);
         }
 
         public string ComponentID
@@ -43,7 +47,7 @@ namespace ClaudeBridge
             if (_document == null)
             {
                 ClaudeBridgeSettingsPanel panel = new ClaudeBridgeSettingsPanel(_tokenStore, _getPort);
-                _document = new ContentDocument(panel, "ClaudeBridge", this, IconKey);
+                _document = new ContentDocument(panel, DisplayName, this, IconKey);
             }
             _document.TreeNodeID = controlID;
             _editor.GUIController.AddOrShowPane(_document);

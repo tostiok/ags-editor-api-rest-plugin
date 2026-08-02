@@ -302,7 +302,7 @@ namespace ClaudeBridge
                 {
                     Allowed = false,
                     Reason = "El bridge esta cerrado: no hay claves de acceso creadas. " +
-                             "Crea una en el panel ClaudeBridge del arbol del proyecto en el Editor."
+                             "Crea una en el panel 'REST API' del arbol del proyecto en el Editor."
                 };
 
             string candidate = null;

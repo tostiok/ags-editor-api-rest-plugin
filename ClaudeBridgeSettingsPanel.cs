@@ -34,7 +34,7 @@ namespace ClaudeBridge
 
             Label title = new Label
             {
-                Text = "ClaudeBridge",
+                Text = "REST API",
                 Font = new System.Drawing.Font(Font.FontFamily, 14f, FontStyle.Bold),
                 AutoSize = true,
                 Location = new Point(16, 16)
@@ -48,7 +48,7 @@ namespace ClaudeBridge
 
             Label keysLabel = new Label
             {
-                Text = "Claves de acceso",
+                Text = "Access keys",
                 AutoSize = true,
                 Location = new Point(16, 86)
             };
@@ -64,14 +64,14 @@ namespace ClaudeBridge
                 MultiSelect = false,
                 HideSelection = false
             };
-            _keysList.Columns.Add("Nombre", 150);
-            _keysList.Columns.Add("Permiso", 70);
-            _keysList.Columns.Add("Clave", 240);
-            _keysList.Columns.Add("Creada", 90);
+            _keysList.Columns.Add("Name", 150);
+            _keysList.Columns.Add("Permission", 70);
+            _keysList.Columns.Add("Key", 240);
+            _keysList.Columns.Add("Created", 90);
 
             Button copyButton = new Button
             {
-                Text = "Copiar clave",
+                Text = "Copy key",
                 Location = new Point(16, 276),
                 AutoSize = true
             };
@@ -79,7 +79,7 @@ namespace ClaudeBridge
 
             Button deleteButton = new Button
             {
-                Text = "Eliminar",
+                Text = "Delete",
                 Location = new Point(126, 276),
                 AutoSize = true
             };
@@ -87,7 +87,7 @@ namespace ClaudeBridge
 
             Label newKeyLabel = new Label
             {
-                Text = "Nueva clave",
+                Text = "New key",
                 AutoSize = true,
                 Location = new Point(16, 320)
             };
@@ -112,7 +112,7 @@ namespace ClaudeBridge
 
             Button createButton = new Button
             {
-                Text = "Generar",
+                Text = "Generate",
                 Location = new Point(356, 338),
                 AutoSize = true
             };
@@ -127,11 +127,11 @@ namespace ClaudeBridge
             Label hint = new Label
             {
                 Text =
-                    "El bridge esta CERRADO mientras no haya ninguna clave: no responde nada.\n" +
-                    "Crear una clave lo abre; borrarlas todas lo vuelve a cerrar.\n" +
+                    "The API is CLOSED while there are no keys: it answers nothing.\n" +
+                    "Creating a key opens it; deleting them all closes it again.\n" +
                     "\n" +
-                    "read  = solo lectura (GET en la API REST; list_*/get_*/ping en el protocolo viejo).\n" +
-                    "write = lectura y modificacion del proyecto.",
+                    "read  = read-only (GET requests; list_*/get_*/ping on the legacy protocol).\n" +
+                    "write = read and modify the project.",
                 AutoSize = true,
                 ForeColor = Color.DimGray,
                 Location = new Point(16, 416)
@@ -163,9 +163,9 @@ namespace ClaudeBridge
             // no hace falta el clasico "copiala ahora o la perdes" - pero
             // ofrecer copiarla al crearla ahorra el paso manual.
             DialogResult result = MessageBox.Show(
-                "Clave '" + key.Name + "' (" + key.ScopeName + ") creada:\n\n" + key.Token +
-                "\n\nCopiar al portapapeles?",
-                "ClaudeBridge", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
+                "Key '" + key.Name + "' (" + key.ScopeName + ") created:\n\n" + key.Token +
+                "\n\nCopy to clipboard?",
+                "REST API", MessageBoxButtons.YesNo, MessageBoxIcon.Information);
             if (result == DialogResult.Yes) SetClipboard(key.Token);
         }
 
@@ -174,13 +174,13 @@ namespace ClaudeBridge
             ApiKey key = SelectedKey();
             if (key == null)
             {
-                MessageBox.Show("Elegi una clave de la lista.", "ClaudeBridge");
+                MessageBox.Show("Select a key from the list.", "REST API");
                 return;
             }
 
             DialogResult result = MessageBox.Show(
-                "Eliminar la clave '" + key.Name + "'? Cualquier cliente que la use se queda afuera.",
-                "ClaudeBridge", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+                "Delete key '" + key.Name + "'? Any client using it will be locked out.",
+                "REST API", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
             if (result != DialogResult.Yes) return;
 
             _tokenStore.DeleteKey(key.Id);
@@ -192,7 +192,7 @@ namespace ClaudeBridge
             ApiKey key = SelectedKey();
             if (key == null)
             {
-                MessageBox.Show("Elegi una clave de la lista.", "ClaudeBridge");
+                MessageBox.Show("Select a key from the list.", "REST API");
                 return;
             }
             SetClipboard(key.Token);
@@ -203,7 +203,7 @@ namespace ClaudeBridge
             try { Clipboard.SetText(text); }
             catch (Exception ex)
             {
-                MessageBox.Show("No se pudo copiar al portapapeles: " + ex.Message, "ClaudeBridge");
+                MessageBox.Show("Could not copy to clipboard: " + ex.Message, "REST API");
             }
         }
 
@@ -215,10 +215,10 @@ namespace ClaudeBridge
 
         private void RefreshFromStore()
         {
-            _portLabel.Text = "Puerto activo: " + _getPort();
+            _portLabel.Text = "Active port: " + _getPort();
             _stateLabel.Text = _tokenStore.HasKeys
-                ? "Estado: ABIERTO - responde a quien presente una clave valida."
-                : "Estado: CERRADO - sin claves, no responde ningun request.";
+                ? "Status: OPEN - answers any request with a valid key."
+                : "Status: CLOSED - no keys, every request is rejected.";
             _stateLabel.ForeColor = _tokenStore.HasKeys ? Color.DarkGreen : Color.DimGray;
 
             _keysList.Items.Clear();
