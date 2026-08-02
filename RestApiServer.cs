@@ -97,6 +97,19 @@ namespace AgsRestApi
 
         private void HandleRequest(HttpListenerContext context)
         {
+            // CORS: clients of the REST API (e.g. the parallax tuner app) are
+            // served from a different origin than this bridge (a dev server,
+            // or file://), so every response needs Access-Control-Allow-Origin,
+            // and preflight OPTIONS must be answered without authentication -
+            // browsers never send the real headers (Authorization included) on
+            // a preflight request.
+            context.Response.Headers.Add("Access-Control-Allow-Origin", "*");
+            if (context.Request.HttpMethod == "OPTIONS")
+            {
+                HandleCorsPreflight(context);
+                return;
+            }
+
             // /api/* is the REST API (see RestRouter) - it is checked before
             // anything else because it uses every verb, GET included.
             if (RestRouter.IsApiPath(context.Request.Url.AbsolutePath))
@@ -105,10 +118,8 @@ namespace AgsRestApi
                 return;
             }
 
-            // GET serves the layer tuner page and the PNGs dumped by
-            // export_room_assets - kept apart from the action/args JSON
-            // protocol that POST uses, and without CORS because everything
-            // stays on the same origin (the page is opened from this bridge).
+            // GET serves the PNGs dumped by export_room_assets - kept apart
+            // from the action/args JSON protocol that POST uses.
             if (context.Request.HttpMethod == "GET")
             {
                 HandleGet(context);
@@ -221,6 +232,18 @@ namespace AgsRestApi
             context.Response.OutputStream.Close();
         }
 
+        // Preflight is answered before Authenticate() on purpose: a CORS
+        // preflight never carries the real Authorization header, so it would
+        // always fail the auth check and the browser would treat that as a
+        // CORS failure rather than trying the real request.
+        private static void HandleCorsPreflight(HttpListenerContext context)
+        {
+            context.Response.Headers.Add("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
+            context.Response.Headers.Add("Access-Control-Allow-Headers", "Authorization, Content-Type");
+            context.Response.StatusCode = 204;
+            context.Response.OutputStream.Close();
+        }
+
         private void HandleGet(HttpListenerContext context)
         {
             AuthResult auth = Authenticate(context);
@@ -233,12 +256,6 @@ namespace AgsRestApi
             string path = context.Request.Url.AbsolutePath;
             try
             {
-                if (path == "/" || path == "/tuner" || path == "/tuner.html")
-                {
-                    WriteResponse(context, 200, "text/html; charset=utf-8", Encoding.UTF8.GetBytes(TunerPage.Html));
-                    return;
-                }
-
                 if (path.StartsWith("/assets/"))
                 {
                     ServeAsset(context, path.Substring("/assets/".Length));

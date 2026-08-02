@@ -71,7 +71,7 @@ curl -sS -X PUT http://localhost:48765/api/rooms/7/objects/1 -d '{"x":-200}'
 | Recurso | Endpoints |
 |---|---|
 | Estado | `GET /api/ping` |
-| Rooms | `GET/POST /api/rooms` · `GET /api/rooms/{n}` |
+| Rooms | `GET/POST /api/rooms` · `GET /api/rooms/{n}` · `GET /api/rooms/current` |
 | | `POST /api/rooms/{n}/export-assets` |
 | Objetos/hotspots/regiones | `GET /api/rooms/{n}/{objects\|hotspots\|regions}` |
 | | `GET/PUT /api/rooms/{n}/{objects\|hotspots\|regions}/{id}` |
@@ -86,7 +86,12 @@ Notas de uso:
 
 - **No hay `load_room`**: las rutas que necesitan la room la cargan solas, así
   el cliente no arrastra estado. `GET /api/rooms/7/objects` funciona sin
-  importar qué room tenía abierta el Editor.
+  importar qué room tenía abierta el Editor. La única excepción es
+  `GET /api/rooms/current`, que devuelve la room ya cargada sin cambiarla
+  (para un cliente que no sabe/quiere saber qué número está abierto).
+- **CORS**: toda respuesta lleva `Access-Control-Allow-Origin: *`, y `OPTIONS`
+  se responde sin pedir autenticación (preflight). Pensado para clientes
+  servidos desde otro origen, como la app de §3.1.
 - Los personajes se identifican por ID numérico **o** por `scriptName` en el
   mismo lugar del path (`/api/characters/0` y `/api/characters/cTosti` son
   equivalentes).
@@ -108,10 +113,11 @@ curl -sS -X POST http://localhost:48765/ -H "Content-Type: application/json" \
   -d '{"action":"ping"}'
 ```
 
-Se mantiene para no romper a los consumidores existentes (la página del
-afinador y scripts previos). **Para código nuevo, usar la API REST de arriba**
-— la tabla de acciones de §3 sigue siendo la referencia de qué argumentos
-acepta cada operación, porque REST termina llamando a las mismas acciones.
+Se mantiene para no romper scripts previos que ya lo usan (el afinador de
+parallax en `../parallax-tuner/` ya migró a la API REST, no lo usa más).
+**Para código nuevo, usar la API REST de arriba** — la tabla de acciones de
+§3 sigue siendo la referencia de qué argumentos acepta cada operación, porque
+REST termina llamando a las mismas acciones.
 
 ## 2. Antes de escribir: leer, no asumir
 
@@ -143,20 +149,25 @@ Correrlos antes de crear algo (personaje, sprite, room) para no pisar un
 | `edit_room_hotspot` | `hotspotId` | requiere `load_room` de esa sala primero |
 | `edit_room_region` | `regionId` | ídem — ver nombres de propiedad abajo |
 | `edit_room_object` | `objectId` | `x`/`y` → `StartX`/`StartY`; `pxPos`/`pyPos` → custom properties `PxPos`/`PyPos` (las que usa el módulo `rellax`) |
-| `export_room_assets` | — | vuelca a PNG el background y los sprites de los objetos de la room cargada, en `<gameDir>/_RestApiExport/room<N>/`. Usado por la página del afinador de capas (ver abajo) |
+| `export_room_assets` | — | vuelca a PNG el background y los sprites de los objetos de la room cargada, en `<gameDir>/_RestApiExport/room<N>/`. Usado por el afinador de capas de parallax (ver §3.1) |
 | `create_room` | `roomNumber` | **experimental**, ver §5 |
 | `save_game` | — | best-effort, puede devolver `"saved": false` |
 
-## 3.1 Página del afinador de capas (GET, no `curl`)
+## 3.1 Afinador de capas de parallax (app aparte, no la sirve el bridge)
 
-Además del protocolo POST, el bridge sirve por **GET** una página HTML/JS
-standalone en `http://localhost:PUERTO/` (o `/tuner`): muestra el background y
-los objetos de la room cargada con una cámara virtual (slider) que reproduce
-la fórmula de `rellax.asc` en el cliente, y deja arrastrar capas / editar
-`PxPos`/`PyPos` a mano, escribiendo cambios puntuales vía `edit_room_object`.
-No hace falta `curl` para esto — abrir esa URL en un navegador (a través del
-mismo túnel SSH del puerto). Los PNG exportados se sirven en `/assets/...`
-desde `_RestApiExport`, con un chequeo de path traversal.
+El bridge ya **no** sirve ninguna página propia por `GET /` — eso devuelve
+404. Lo único que expone por GET (además de `/api/...`) son los PNG
+volcados por `export_room_assets`, en `/assets/...` desde `_RestApiExport`
+(con chequeo de path traversal).
+
+La página HTML/JS que muestra el background y los objetos de la room con una
+cámara virtual (slider) reproduciendo la fórmula de `rellax.asc`, y deja
+arrastrar capas / editar `PxPos`/`PyPos` a mano vía `PUT
+/api/rooms/{n}/objects/{id}`, es una **app standalone en `../parallax-tuner/`**
+(hermano de este directorio) — no vive en el plugin porque es específica del
+juego (`rellax`, 1920x1080 hardcodeado), y el plugin se publica por separado.
+Ver `parallax-tuner/README.md` para cómo levantarla; habla con este bridge
+por `/api/...` desde otro origen, por eso el bridge manda CORS (arriba).
 
 ## 4. Gotcha de nombres: diseño vs. runtime
 

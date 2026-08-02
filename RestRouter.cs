@@ -112,6 +112,16 @@ namespace AgsRestApi
                 return MethodNotAllowed(method, "GET, POST");
             }
 
+            // /api/rooms/current - whichever room is already loaded in the
+            // Editor, without switching rooms. Useful for a client that does
+            // not track room numbers itself (e.g. it just wants to reflect
+            // whatever the user has open right now).
+            if (seg.Length == 3 && string.Equals(seg[2], "current", StringComparison.OrdinalIgnoreCase))
+            {
+                if (method != "GET") return MethodNotAllowed(method, "GET");
+                return Ok(_handler.Dispatch("get_room_details", null));
+            }
+
             int roomNumber;
             if (!int.TryParse(seg[2], out roomNumber))
                 return Error(400, "Invalid room number: " + seg[2]);
