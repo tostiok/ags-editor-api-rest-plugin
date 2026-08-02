@@ -15,6 +15,7 @@ namespace ClaudeBridge
     {
         private readonly HttpListener _listener;
         private readonly CommandHandler _handler;
+        private readonly TokenStore _tokenStore;
         private readonly Thread _thread;
         private readonly JavaScriptSerializer _json = new JavaScriptSerializer();
         private volatile bool _stopping;
@@ -23,9 +24,10 @@ namespace ClaudeBridge
         // estaba tomado por otra instancia del Editor - ver ClaudeBridgePlugin).
         public int Port { get; private set; }
 
-        public BridgeServer(CommandHandler handler, int basePort, int maxAttempts)
+        public BridgeServer(CommandHandler handler, int basePort, int maxAttempts, TokenStore tokenStore)
         {
             _handler = handler;
+            _tokenStore = tokenStore;
 
             // "localhost" (ni "127.0.0.1" ni "+") es el prefijo que HttpListener
             // deja escuchar sin reserva de URL ACL / privilegios de administrador.
@@ -106,6 +108,12 @@ namespace ClaudeBridge
             string responseBody;
             int statusCode = 200;
 
+            if (!IsAuthorized(context))
+            {
+                RejectUnauthorized(context);
+                return;
+            }
+
             try
             {
                 string requestBody;
@@ -147,6 +155,12 @@ namespace ClaudeBridge
 
         private void HandleGet(HttpListenerContext context)
         {
+            if (!IsAuthorized(context))
+            {
+                RejectUnauthorized(context);
+                return;
+            }
+
             string path = context.Request.Url.AbsolutePath;
             try
             {
@@ -188,6 +202,36 @@ namespace ClaudeBridge
             byte[] bytes = File.ReadAllBytes(fullPath);
             string contentType = fullPath.EndsWith(".png", StringComparison.OrdinalIgnoreCase) ? "image/png" : "application/octet-stream";
             WriteResponse(context, 200, contentType, bytes);
+        }
+
+        // Sin token configurado ("Requerir token" apagado, el default), no se
+        // exige nada - mismo comportamiento de siempre. Con el requisito
+        // activo, acepta el token por header ("Authorization: Bearer X",
+        // para el protocolo JSON) o por query string ("?token=X", para poder
+        // abrir la pagina del afinador pegando la URL en el navegador; su JS
+        // reenvia ese mismo token como header en sus propios fetch).
+        private bool IsAuthorized(HttpListenerContext context)
+        {
+            if (!_tokenStore.RequireToken)
+                return true;
+
+            string header = context.Request.Headers["Authorization"];
+            if (!string.IsNullOrEmpty(header) && header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+                return _tokenStore.Matches(header.Substring("Bearer ".Length).Trim());
+
+            string queryToken = context.Request.QueryString["token"];
+            return _tokenStore.Matches(queryToken);
+        }
+
+        private void RejectUnauthorized(HttpListenerContext context)
+        {
+            byte[] buffer = Encoding.UTF8.GetBytes(
+                _json.Serialize(new Dictionary<string, object> { { "ok", false }, { "error", "Token invalido o faltante." } }));
+            context.Response.StatusCode = 401;
+            context.Response.ContentType = "application/json";
+            context.Response.ContentLength64 = buffer.Length;
+            context.Response.OutputStream.Write(buffer, 0, buffer.Length);
+            context.Response.OutputStream.Close();
         }
 
         private static void WriteResponse(HttpListenerContext context, int statusCode, string contentType, byte[] body)

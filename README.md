@@ -101,6 +101,32 @@ El plugin se carga solo al **abrir** el Editor — si recompilás, hay que cerra
 volver a abrir el Editor para que tome el DLL nuevo (no hace falta cerrar el
 proyecto `.agf`, solo el proceso del Editor).
 
+### Cerrar/copiar/reabrir sin intervención manual
+
+`remote-control.sh` automatiza ese ciclo por SSH (guarda si el bridge responde,
+cierra el proceso, copia el DLL nuevo, y reabre el Editor con `tosti-aventura`
+cargado):
+
+```bash
+./remote-control.sh status
+./remote-control.sh install bin/Release/net46/ags.plugin.claudebridge.dll
+```
+
+Si el bridge no responde al momento de cerrar (por ejemplo, el Editor
+crasheó) aborta en vez de arriesgar perder cambios sin guardar — pasar
+`--force` como segundo argumento para cerrar igual.
+
+**Por qué no alcanza con `start` por SSH**: el `sshd` de esa máquina corre
+como servicio, en una sesión de Windows sin escritorio (no hay "window
+station" asociada) — cualquier app con ventana lanzada así directamente no
+aparece nunca, ni siquiera tira error (se probó con `notepad.exe`: `start`
+devuelve éxito pero el proceso ni queda en `tasklist`). La solución es
+`schtasks /create ... /it /ru <usuario> /f` seguido de `/run`: la bandera
+`/it` ("run only if user is logged on interactively") hace que la tarea se
+ejecute en la sesión de escritorio real del usuario logueado, no en la del
+servicio — ahí sí abre la ventana. Se crea la tarea, se dispara, y se borra
+al toque (no queda persistente).
+
 ### Verificar que cargó
 
 `Help > About` (Ayuda > Acerca de) en el Editor debe listar
@@ -119,6 +145,36 @@ visible desde Linux por el mismo mount SSHFS del proyecto (típicamente en
 asumir el puerto `48765`, listar esos archivos para saber en qué puerto quedó
 la instancia que se quiere controlar — el archivo se borra solo si esa
 instancia cerró el Editor de forma limpia.
+
+## Autenticación (token de acceso)
+
+El bridge aparece como un nodo propio ("ClaudeBridge") en el árbol del
+proyecto del Editor — no es el nodo nativo "Plugins" (ese es para plugins de
+motor/runtime, `AGS.Types.Plugin`, un mecanismo completamente distinto; el
+plugin de Editor solo se lista en `Help > About`, ver sección de arriba).
+Haciendo click en ese nodo se abre un panel con:
+
+- El puerto activo del bridge.
+- El token de acceso actual (o `(sin generar)`).
+- Un botón "Generar nuevo token".
+- Un checkbox "Requerir token para conectarse".
+
+El token se persiste en `%APPDATA%\ClaudeBridge\config.json` — **fuera** de la
+carpeta del proyecto, para no terminar commiteado por accidente junto con
+`Game.agf`.
+
+Mientras el checkbox esté apagado (el default), el comportamiento es igual
+que antes: cualquier proceso que llegue a loopback puede hablarle al bridge
+sin credenciales. Antes de tunelear el puerto para que otro usuario lo use,
+conviene generar un token y activar el checkbox. Con el requisito activo:
+
+- El protocolo JSON (`POST /`) exige el header `Authorization: Bearer <token>`.
+- La página del afinador (`GET /`, `/tuner`) y sus assets (`/assets/*`) aceptan
+  el token como query string (`?token=...`) además del header, para poder
+  abrirla pegando la URL en el navegador — su JS reenvía ese mismo token como
+  header en sus propios `fetch`.
+- Un request sin el token correcto recibe `401` con
+  `{"ok": false, "error": "Token invalido o faltante."}`.
 
 ## Conectarse desde Linux
 
@@ -372,8 +428,9 @@ guardado del juego por reflection. Devuelve `{"saved": true/false, "warning": ..
   `create_room` arriba. Esta es la parte más frágil de todo el bridge: depende
   de nombres de miembros `internal` de `AGSEditor.exe` que podrían cambiar en
   una versión futura de AGS (fallaría con una excepción clara, no en silencio).
-- El bridge no tiene autenticación ni TLS — asume que solo es alcanzable via el
-  túnel SSH a loopback, nunca expuesto en la red.
+- El token de acceso (ver "Autenticación" arriba) es opcional y viaja sin TLS
+  — sigue asumiendo que el bridge solo es alcanzable via el túnel SSH a
+  loopback, nunca expuesto directo en la red.
 - Un solo request a la vez de forma efectiva (el loop del `HttpListener` es
   secuencial); no es un problema para este uso pero no está pensado para
   concurrencia.

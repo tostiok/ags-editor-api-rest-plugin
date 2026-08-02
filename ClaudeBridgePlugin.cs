@@ -21,12 +21,15 @@ namespace ClaudeBridge
 
         private BridgeServer _server;
         private InstanceRegistry _registry;
+        private ClaudeBridgeComponent _component;
 
         public ClaudeBridgePlugin(IAGSEditor editor)
         {
             CommandHandler handler = new CommandHandler(editor);
-            _server = new BridgeServer(handler, BasePort, MaxPortAttempts);
+            TokenStore tokenStore = new TokenStore();
+            _server = new BridgeServer(handler, BasePort, MaxPortAttempts, tokenStore);
             _registry = new InstanceRegistry(_server.Port, () => editor.CurrentGame != null ? editor.CurrentGame.DirectoryPath : null);
+            _component = new ClaudeBridgeComponent(editor, tokenStore, () => _server.Port);
         }
 
         public void Dispose()
