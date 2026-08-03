@@ -390,6 +390,12 @@ namespace AgsRestApi
             // modify the game - and it is needed in order to read one specific
             // room, so it counts as a read.
             "load_room",
+            // The export_* ones do write to disk, but only PNGs derived from
+            // what is already in the game, into _RestApiExport (never Game.agf,
+            // scripts or rooms). They are the only way to actually see a
+            // background or a sprite, so a read key that could not call them
+            // would be unable to read half the project.
+            "export_room_assets", "export_character_sprite",
             "generic_get"
         };
 

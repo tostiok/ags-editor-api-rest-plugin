@@ -145,7 +145,8 @@ namespace AgsRestApi
                     "Unticking the requirement opens the API to anyone who reaches the port,\n" +
                     "with write permission and no key at all.\n" +
                     "\n" +
-                    "read  = read-only (GET requests; list_*/get_*/ping on the legacy protocol).\n" +
+                    "read  = read-only (GET requests; list_*/get_*/export_*/ping on the\n" +
+                    "        legacy protocol).\n" +
                     "write = read and modify the project.",
                 AutoSize = true,
                 ForeColor = Color.DimGray,
