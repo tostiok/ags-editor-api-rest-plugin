@@ -76,6 +76,7 @@ namespace AgsRestApi
                 case "edit_room_region": return EditRoomRegion(args);
                 case "edit_room_object": return EditRoomObject(args);
                 case "export_room_assets": return ExportRoomAssets(args);
+                case "export_character_sprite": return ExportCharacterSprite(args);
                 case "create_room": return CreateRoom(args);
                 case "list_property_schema": return ListPropertySchema();
                 case "create_property_schema_item": return CreatePropertySchemaItem(args);
@@ -797,6 +798,61 @@ namespace AgsRestApi
                         { "spriteNumber", kv.Key },
                         { "file", kv.Value }
                     }).ToList() }
+            };
+        }
+
+        // Exports a single View/Loop/Frame sprite of a character to PNG, same
+        // convention as ExportRoomAssets (files under GetExportRoot()).
+        // Defaults to loop 0 / frame 0 of the character's NormalView, which is
+        // the idle-facing-forward frame in AGS's usual 8-loop layout.
+        private object ExportCharacterSprite(Dictionary<string, object> args)
+        {
+            Character character;
+            if (args.ContainsKey("scriptName"))
+            {
+                string scriptName = RequireString(args, "scriptName");
+                character = _editor.CurrentGame.Characters.FirstOrDefault(
+                    c => string.Equals(c.ScriptName, scriptName, StringComparison.OrdinalIgnoreCase));
+                if (character == null) throw new NotFoundException("No character '" + scriptName + "'");
+            }
+            else
+            {
+                int characterId = RequireInt(args, "characterId");
+                character = _editor.CurrentGame.Characters.FirstOrDefault(c => c.ID == characterId);
+                if (character == null) throw new NotFoundException("No character " + characterId);
+            }
+
+            int loopId = GetInt(args, "loopId", 0);
+            int frameId = GetInt(args, "frameId", 0);
+
+            View view = _editor.CurrentGame.Views.FindViewByID(character.NormalView, true);
+            if (view == null) throw new NotFoundException("Character has no NormalView " + character.NormalView);
+
+            ViewLoop loop = view.Loops.FirstOrDefault(l => l.ID == loopId);
+            if (loop == null) throw new NotFoundException("View " + character.NormalView + " has no loop " + loopId);
+
+            ViewFrame frame = loop.Frames.FirstOrDefault(f => f.ID == frameId);
+            if (frame == null) throw new NotFoundException("Loop " + loopId + " has no frame " + frameId);
+
+            string relativeDir = "characters/" + character.ScriptName;
+            string exportDir = Path.Combine(GetExportRoot(), relativeDir);
+            Directory.CreateDirectory(exportDir);
+
+            string fileName = "sprite_" + frame.Image + ".png";
+            using (Bitmap sprite = NativeInterop.GetSpriteBitmap(frame.Image))
+            {
+                sprite.Save(Path.Combine(exportDir, fileName), ImageFormat.Png);
+            }
+
+            return new Dictionary<string, object>
+            {
+                { "relativeDir", relativeDir },
+                { "characterScriptName", character.ScriptName },
+                { "viewId", character.NormalView },
+                { "loopId", loopId },
+                { "frameId", frameId },
+                { "spriteNumber", frame.Image },
+                { "file", fileName }
             };
         }
 
