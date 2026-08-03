@@ -78,6 +78,10 @@ namespace AgsRestApi
                 case "export_room_assets": return ExportRoomAssets(args);
                 case "export_character_sprite": return ExportCharacterSprite(args);
                 case "create_room": return CreateRoom(args);
+                case "import_room_background": return ImportRoomBackground(args);
+                case "fill_room_mask_rect": return FillRoomMaskRect(args);
+                case "fill_room_mask": return FillRoomMask(args);
+                case "draw_room_mask_line": return DrawRoomMaskLine(args);
                 case "list_property_schema": return ListPropertySchema();
                 case "create_property_schema_item": return CreatePropertySchemaItem(args);
                 case "save_game": return SaveGame();
@@ -756,11 +760,21 @@ namespace AgsRestApi
             return new Dictionary<string, object> { { "objectId", objectId } };
         }
 
-        // Dumps to PNG the background and the sprites of the objects of the
-        // loaded room, so an external tool (outside the Editor) can use them
-        // without having to reimplement AGS's rendering.
-        // Neither Sprite nor RoomObject expose a Bitmap through public API -
-        // see NativeInterop for the why of the reflection here.
+        // Every RoomAreaMaskType except None - the one every mask-related
+        // action iterates over or validates against.
+        private static readonly RoomAreaMaskType[] AllMaskTypes =
+        {
+            RoomAreaMaskType.Hotspots, RoomAreaMaskType.WalkBehinds,
+            RoomAreaMaskType.WalkableAreas, RoomAreaMaskType.Regions
+        };
+
+        // Dumps to PNG the background, the sprites of the objects, and all 4
+        // area masks of the loaded room, so an external tool (outside the
+        // Editor) can use them without having to reimplement AGS's rendering.
+        // Neither Sprite nor RoomObject expose a Bitmap through public API,
+        // and masks have no public read path at all (IRoomController only
+        // offers GetAreaMaskPixel, one pixel at a time) - see NativeInterop
+        // for the why of the reflection here.
         private object ExportRoomAssets(Dictionary<string, object> args)
         {
             ILoadedRoom room = RequireCurrentRoom(args);
@@ -789,6 +803,17 @@ namespace AgsRestApi
                 spriteFiles.Add(obj.Image, fileName);
             }
 
+            var maskFiles = new Dictionary<string, string>();
+            foreach (RoomAreaMaskType mask in AllMaskTypes)
+            {
+                string fileName = "mask_" + mask.ToString().ToLowerInvariant() + ".png";
+                using (Bitmap maskBmp = NativeInterop.ExportAreaMask((Room)room, mask))
+                {
+                    maskBmp.Save(Path.Combine(exportDir, fileName), ImageFormat.Png);
+                }
+                maskFiles.Add(mask.ToString(), fileName);
+            }
+
             return new Dictionary<string, object>
             {
                 { "relativeDir", relativeDir.Replace('\\', '/') },
@@ -797,8 +822,118 @@ namespace AgsRestApi
                     {
                         { "spriteNumber", kv.Key },
                         { "file", kv.Value }
+                    }).ToList() },
+                { "masks", maskFiles.Select(kv => new Dictionary<string, object>
+                    {
+                        { "mask", kv.Key },
+                        { "file", kv.Value }
                     }).ToList() }
             };
+        }
+
+        // Imports a new background image for an already loaded room, mirroring
+        // RoomsComponent.ImportBackground(int) from the real Editor source
+        // (verified, not assumed): Width/Height are set BEFORE the native call
+        // when the image is a different size than the room's current one, and
+        // the edges are reset to the full room AFTER it. sharePalette is not
+        // exposed because the real Editor hardcodes it to false at this call
+        // site too.
+        private object ImportRoomBackground(Dictionary<string, object> args)
+        {
+            ILoadedRoom loadedRoom = RequireCurrentRoom(args);
+            Room room = (Room)loadedRoom;
+            int backgroundNumber = GetInt(args, "backgroundNumber", 0);
+            string imagePath = RequireString(args, "imagePath");
+            bool useExactPalette = GetBool(args, "useExactPalette", true);
+
+            using (Bitmap bmp = new Bitmap(imagePath))
+            {
+                if (_editor.CurrentGame.Settings.ColorDepth == GameColorDepth.Palette
+                    && Image.GetPixelFormatSize(bmp.PixelFormat) > 8)
+                    throw new BadRequestException("Cannot import a hi-colour or true-colour image into a 256-colour game.");
+
+                bool sizeChanged = bmp.Width != room.Width || bmp.Height != room.Height;
+                if (sizeChanged)
+                {
+                    room.Width = bmp.Width;
+                    room.Height = bmp.Height;
+                }
+
+                NativeInterop.ImportBackground(room, backgroundNumber, bmp, useExactPalette, false);
+
+                if (sizeChanged)
+                {
+                    room.LeftEdgeX = 0;
+                    room.RightEdgeX = room.Width - 1;
+                    room.TopEdgeY = 0;
+                    room.BottomEdgeY = room.Height - 1;
+                }
+            }
+
+            room.Modified = true;
+            MarkModified();
+            return new Dictionary<string, object>
+            {
+                { "roomNumber", room.Number },
+                { "backgroundNumber", backgroundNumber },
+                { "width", room.Width },
+                { "height", room.Height }
+            };
+        }
+
+        // "mask" is the RoomAreaMaskType name (Hotspots/WalkBehinds/
+        // WalkableAreas/Regions, case-insensitive); "area" is the ID being
+        // painted (0 = erase). x/y are in ROOM-space, same scale as
+        // Room.Width/Height - NativeInterop converts to mask-space internally.
+        private object FillRoomMaskRect(Dictionary<string, object> args)
+        {
+            ILoadedRoom room = RequireCurrentRoom(args);
+            RoomAreaMaskType mask = ParseMaskType(RequireString(args, "mask"));
+            NativeInterop.DrawFilledRectOntoMask((Room)room, mask,
+                RequireInt(args, "x1"), RequireInt(args, "y1"),
+                RequireInt(args, "x2"), RequireInt(args, "y2"),
+                RequireInt(args, "area"));
+
+            room.Modified = true;
+            MarkModified();
+            return new Dictionary<string, object> { { "mask", mask.ToString() } };
+        }
+
+        // Flood fill starting at (x, y).
+        private object FillRoomMask(Dictionary<string, object> args)
+        {
+            ILoadedRoom room = RequireCurrentRoom(args);
+            RoomAreaMaskType mask = ParseMaskType(RequireString(args, "mask"));
+            NativeInterop.DrawFillOntoMask((Room)room, mask,
+                RequireInt(args, "x"), RequireInt(args, "y"),
+                RequireInt(args, "area"));
+
+            room.Modified = true;
+            MarkModified();
+            return new Dictionary<string, object> { { "mask", mask.ToString() } };
+        }
+
+        private object DrawRoomMaskLine(Dictionary<string, object> args)
+        {
+            ILoadedRoom room = RequireCurrentRoom(args);
+            RoomAreaMaskType mask = ParseMaskType(RequireString(args, "mask"));
+            NativeInterop.DrawLineOntoMask((Room)room, mask,
+                RequireInt(args, "x1"), RequireInt(args, "y1"),
+                RequireInt(args, "x2"), RequireInt(args, "y2"),
+                RequireInt(args, "area"));
+
+            room.Modified = true;
+            MarkModified();
+            return new Dictionary<string, object> { { "mask", mask.ToString() } };
+        }
+
+        private static RoomAreaMaskType ParseMaskType(string value)
+        {
+            RoomAreaMaskType result;
+            if (!Enum.TryParse(value, true, out result) || result == RoomAreaMaskType.None)
+                throw new BadRequestException("Invalid mask: " + value + " (valid: " +
+                    string.Join(", ", AllMaskTypes.Select(m => m.ToString())) + ")");
+            return result;
         }
 
         // Exports a single View/Loop/Frame sprite of a character to PNG, same

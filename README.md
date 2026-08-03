@@ -118,7 +118,8 @@ reading this file if you are calling the API from a script or an agent.
 |---|---|
 | Status | `GET /api/ping` |
 | Rooms | `GET/POST /api/rooms` · `GET /api/rooms/{n}` |
-| | `POST /api/rooms/{n}/export-assets` |
+| | `POST /api/rooms/{n}/export-assets` · `POST /api/rooms/{n}/background` |
+| | `POST /api/rooms/{n}/masks/{mask}/{fill-rect\|fill\|line}` |
 | Room contents | `GET /api/rooms/{n}/{objects\|hotspots\|regions}` |
 | | `GET/PUT /api/rooms/{n}/{objects\|hotspots\|regions}/{id}` |
 | Characters | `GET/POST /api/characters` |
@@ -185,12 +186,19 @@ Verified against the AGS source, not assumed:
   as **experimental**: if the game cannot be saved automatically afterwards, the
   room files exist on disk but are not registered in `Game.agf` until you press
   Ctrl+S.
-- `IRoomController` only exposes `GetAreaMaskPixel` (read). There is **no**
-  public way to paint walkable areas, regions or hotspot masks, nor to import a
-  background. Those still need the Editor UI.
-- Neither `Sprite` nor `RoomObject` exposes a `Bitmap`. `POST
-  /api/rooms/{n}/export-assets` dumps the background and the room's object
-  sprites to PNG via reflection so external tools can display them.
+- `IRoomController` only exposes `GetAreaMaskPixel` (read) - there is no public
+  way to import a background or paint masks through it. `AGS.Editor.NativeProxy`
+  (internal, reached via reflection the same way `export-assets` already does)
+  **does** have public `ImportBackground`/`ImportAreaMask`/`DrawFilledRectOntoMask`/
+  `DrawFillOntoMask`/`DrawLineOntoMask` methods, which is what `POST
+  /api/rooms/{n}/background` and `POST /api/rooms/{n}/masks/{mask}/...` call.
+  Both are **experimental** in the same sense as `create_room`: verified against
+  the real Editor source (`RoomSettingsEditor.cs`, `BaseAreasEditorFilter.cs`),
+  not yet exercised against the real Editor at runtime.
+- Neither `Sprite` nor `RoomObject` exposes a `Bitmap`, and masks have no public
+  read path beyond one pixel at a time. `POST /api/rooms/{n}/export-assets`
+  dumps the background, the room's object sprites, and all 4 area masks to PNG
+  via reflection so external tools can display them.
 
 ---
 

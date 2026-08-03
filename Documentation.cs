@@ -42,13 +42,14 @@ namespace AgsRestApi
                 },
                 { "knownLimitations", new[]
                     {
-                        "POST /api/rooms creates an EMPTY room: no background, no walkable area/hotspot/region masks. AGS's IRoomController exposes no public write path for masks or background import, only GetAreaMaskPixel (read) - this is a limit of the Editor API itself, not a gap in this plugin. Painting them still needs the Editor UI.",
-                        "PUT /api/rooms/{n}/regions/{id} can only edit tint/lightLevel of a region that already has mask pixels painted in the Editor. There is no endpoint to create a new region.",
+                        "POST /api/rooms creates an EMPTY room: no background, no painted masks. Use POST /api/rooms/{n}/background and /api/rooms/{n}/masks/{mask}/{fill|fill-rect|line} afterwards - IRoomController itself has no write path for either, but AGS.Editor.NativeProxy (internal, reached via reflection) does. Both are EXPERIMENTAL and untested against the real Editor - verified only against the AGS source (RoomSettingsEditor.cs, BaseAreasEditorFilter.cs), not runtime.",
+                        "PUT /api/rooms/{n}/regions/{id} can only edit tint/lightLevel of a region - it does not paint the region's mask. Use POST /api/rooms/{n}/masks/regions/fill-rect (or fill/line) first to give the region actual pixels, then PUT to set its tint/lightLevel.",
                         "Reading view frames is not supported (405) - the Editor API offers no read path for them.",
                         "Nothing reaches disk on its own. Every write is in-memory only; call POST /api/project/save (or Ctrl+S in the Editor) or changes are lost when it closes.",
                         "POST /api/rooms is EXPERIMENTAL: no public CreateNewRoom() exists on any Editor interface, so it replicates RoomsComponent.CreateNewRoom() by hand and writes the .crm via reflection. Tested against AGS 3.6.2 only."
                     }
                 },
+                { "maskTypes", new[] { "Hotspots", "WalkBehinds", "WalkableAreas", "Regions" } },
                 { "endpoints", Endpoints() },
                 { "seeAlso", new[] { "README.md (architecture/install/build, in this same directory)", "AGENT_USAGE.md (operational gotchas: port discovery, region field names, create_room checklist)" } }
             };
@@ -69,7 +70,27 @@ namespace AgsRestApi
                     Param("height", "int", false, "defaults to the game's custom resolution height")),
                 Endpoint("GET", "/api/rooms/current", "The room already loaded in the Editor, without switching rooms."),
                 Endpoint("GET", "/api/rooms/{n}", "Loads room n and returns roomNumber, width, height, hotspots[], regions[], objects[]."),
-                Endpoint("POST", "/api/rooms/{n}/export-assets", "Dumps the room's background and object sprites to PNG under _RestApiExport/room{n}/, served back at GET /assets/room{n}/... Body must be present, even empty: -d '{}'."),
+                Endpoint("POST", "/api/rooms/{n}/export-assets", "Dumps the room's background, object sprites and all 4 area masks to PNG under _RestApiExport/room{n}/, served back at GET /assets/room{n}/... Body must be present, even empty: -d '{}'."),
+                Endpoint("POST", "/api/rooms/{n}/background", "EXPERIMENTAL. Import a new background image, resizing the room to match if the image is a different size (mirrors RoomsComponent.ImportBackground, see knownLimitations).",
+                    Param("imagePath", "string", true, "path on the machine running the Editor"),
+                    Param("backgroundNumber", "int", false, "default 0 (the main background)"),
+                    Param("useExactPalette", "bool", false, "default true; only matters for 256-colour games")),
+                Endpoint("POST", "/api/rooms/{n}/masks/{mask}/fill-rect", "EXPERIMENTAL. Paint a filled rectangle onto an area mask - see knownLimitations.",
+                    Param("x1", "int", true, "room-space coordinates, not mask-space"),
+                    Param("y1", "int", true, null),
+                    Param("x2", "int", true, null),
+                    Param("y2", "int", true, null),
+                    Param("area", "int", true, "the hotspot/walkable area/region/walk-behind ID to paint; 0 erases")),
+                Endpoint("POST", "/api/rooms/{n}/masks/{mask}/fill", "EXPERIMENTAL. Flood fill an area mask starting at (x, y) - see knownLimitations.",
+                    Param("x", "int", true, "room-space coordinates"),
+                    Param("y", "int", true, null),
+                    Param("area", "int", true, "0 erases")),
+                Endpoint("POST", "/api/rooms/{n}/masks/{mask}/line", "EXPERIMENTAL. Draw a line onto an area mask - see knownLimitations.",
+                    Param("x1", "int", true, "room-space coordinates"),
+                    Param("y1", "int", true, null),
+                    Param("x2", "int", true, null),
+                    Param("y2", "int", true, null),
+                    Param("area", "int", true, "0 erases")),
 
                 Endpoint("GET", "/api/rooms/{n}/objects", "List room objects (all painted objects)."),
                 Endpoint("GET", "/api/rooms/{n}/objects/{id}", "One room object."),

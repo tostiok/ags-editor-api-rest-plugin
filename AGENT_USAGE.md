@@ -94,7 +94,8 @@ curl -sS -X PUT http://localhost:48765/api/rooms/7/objects/1 -d '{"x":-200}'
 |---|---|
 | Estado | `GET /api/ping` |
 | Rooms | `GET/POST /api/rooms` · `GET /api/rooms/{n}` · `GET /api/rooms/current` |
-| | `POST /api/rooms/{n}/export-assets` |
+| | `POST /api/rooms/{n}/export-assets` · `POST /api/rooms/{n}/background` (§5.1) |
+| | `POST /api/rooms/{n}/masks/{mask}/{fill-rect\|fill\|line}` (§5.1) |
 | Objetos/hotspots/regiones | `GET /api/rooms/{n}/{objects\|hotspots\|regions}` |
 | | `GET/PUT /api/rooms/{n}/{objects\|hotspots\|regions}/{id}` |
 | Personajes | `GET/POST /api/characters` · `GET/PUT/DELETE /api/characters/{idOrScriptName}` |
@@ -223,6 +224,29 @@ mano la lógica interna del Editor y usa reflection para el paso que escribe el
 3. Si falla con una excepción de reflection (miembro no encontrado), es porque
    cambió algo interno de la versión de AGS instalada — no reintentar variando
    los args, es un problema de compatibilidad, no de uso.
+
+## 5.1 `background`/`masks`: mismo nivel de cautela que `create_room`
+
+Igual que `create_room`, reimplementan a mano lo que hace el Editor
+(`RoomsComponent.ImportBackground`/`BaseAreasEditorFilter`) usando reflection
+sobre `NativeProxy` porque no hay API pública para esto — verificado contra el
+código fuente real de AGS, pero **sin probar todavía contra el Editor real**.
+
+- Las coordenadas de `fill-rect`/`fill`/`line` van en espacio de la ROOM (la
+  misma escala que `width`/`height`), no en espacio de la máscara — la
+  conversión la hace `NativeProxy` internamente.
+- `mask` es uno de `Hotspots`/`WalkBehinds`/`WalkableAreas`/`Regions`
+  (case-insensitive). `area` es el ID que se pinta (0 = borrar). Para crear una
+  región nueva (no solo editar el tint de una existente, ver §4): pintar primero
+  con `POST .../masks/regions/fill-rect` y **después** `PUT
+  /api/rooms/{n}/regions/{id}` para el tint/lightLevel.
+- Si el background nuevo tiene otro tamaño que la room, la room se **resizea**
+  para que coincida (ancho/alto y los 4 edges se resetean al tamaño completo) —
+  no hay opción de escalar la imagen en vez de resizear la room.
+- Después de pintar, `POST /api/rooms/{n}/export-assets` ahora también vuelca
+  `mask_hotspots.png`/`mask_walkbehinds.png`/`mask_walkableareas.png`/
+  `mask_regions.png` — es la única forma de verificar visualmente el resultado
+  sin abrir el Editor.
 
 ## 6. Qué hacer si algo falla
 

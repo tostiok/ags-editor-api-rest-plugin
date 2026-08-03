@@ -147,6 +147,42 @@ namespace AgsRestApi
                 return Ok(_handler.Dispatch("export_room_assets", new Dictionary<string, object>()));
             }
 
+            // /api/rooms/{n}/background - import a new background image.
+            // EXPERIMENTAL (NativeProxy via reflection, see NativeInterop).
+            if (sub == "background" && seg.Length == 4)
+            {
+                if (method != "POST") return MethodNotAllowed(method, "POST");
+                LoadRoom(roomNumber);
+                var args = new Dictionary<string, object>(body);
+                args["roomNumber"] = roomNumber;
+                return Ok(_handler.Dispatch("import_room_background", args));
+            }
+
+            // /api/rooms/{n}/masks/{mask}/{fill-rect|fill|line} - paint an area
+            // mask (walkable areas/hotspots/regions/walk-behinds).
+            // EXPERIMENTAL (NativeProxy via reflection, see NativeInterop).
+            if (sub == "masks")
+            {
+                if (seg.Length != 6)
+                    return Error(404, "Route not found. Expected: /api/rooms/{n}/masks/{mask}/{fill-rect|fill|line}");
+
+                string maskAction;
+                switch (seg[5].ToLowerInvariant())
+                {
+                    case "fill-rect": maskAction = "fill_room_mask_rect"; break;
+                    case "fill": maskAction = "fill_room_mask"; break;
+                    case "line": maskAction = "draw_room_mask_line"; break;
+                    default: return Error(404, "Unknown mask operation: " + seg[5]);
+                }
+
+                if (method != "POST") return MethodNotAllowed(method, "POST");
+                LoadRoom(roomNumber);
+                var args = new Dictionary<string, object>(body);
+                args["roomNumber"] = roomNumber;
+                args["mask"] = seg[4];
+                return Ok(_handler.Dispatch(maskAction, args));
+            }
+
             // /api/rooms/{n}/{objects|hotspots|regions}[/{id}]
             string collectionKey, editAction, idArgName;
             switch (sub)

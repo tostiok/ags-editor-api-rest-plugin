@@ -133,6 +133,75 @@ namespace AgsRestApi
             return (Bitmap)method.Invoke(nativeProxy, new object[] { room, backgroundNumber });
         }
 
+        // Unlike SaveDefaultRoom/SaveGameFiles, these ARE public on
+        // NativeProxy - reflection is only needed because AGS.Editor.NativeProxy
+        // itself lives in AGSEditor.exe (not referenced at compile time).
+        // Verified against the real Editor source (RoomSettingsEditor.cs,
+        // BaseAreasEditorFilter.cs): the Editor sets Room.Width/Height BEFORE
+        // this call when the incoming bitmap is a different size, then resets
+        // the edges afterwards (see Commands.ImportRoomBackground) - this
+        // wrapper does not do that itself, callers must replicate that order.
+        public static void ImportBackground(Room room, int backgroundNumber, Bitmap bmp, bool useExactPalette, bool sharePalette)
+        {
+            object nativeProxy = GetNativeProxyInstance();
+            MethodInfo method = nativeProxy.GetType().GetMethod("ImportBackground", BindingFlags.Public | BindingFlags.Instance);
+            if (method == null)
+                throw new InvalidOperationException("NativeProxy has no public method 'ImportBackground(Room, int, Bitmap, bool, bool)'.");
+
+            method.Invoke(nativeProxy, new object[] { room, backgroundNumber, bmp, useExactPalette, sharePalette });
+        }
+
+        // x1,y1,x2,y2 are in ROOM-space coordinates (same scale as Room.Width/
+        // Height), NOT mask-space - NativeProxy converts internally using
+        // Room.MaskResolution. "color" is the area/hotspot/region ID being
+        // painted (0 = erase). Verified against BaseAreasEditorFilter.cs,
+        // which passes state.WindowXToRoom()/WindowYToRoom() straight through
+        // with no extra conversion.
+        public static void DrawFilledRectOntoMask(Room room, RoomAreaMaskType mask, int x1, int y1, int x2, int y2, int color)
+        {
+            object nativeProxy = GetNativeProxyInstance();
+            MethodInfo method = nativeProxy.GetType().GetMethod("DrawFilledRectOntoMask", BindingFlags.Public | BindingFlags.Instance);
+            if (method == null)
+                throw new InvalidOperationException("NativeProxy has no public method 'DrawFilledRectOntoMask(Room, RoomAreaMaskType, int, int, int, int, int)'.");
+
+            method.Invoke(nativeProxy, new object[] { room, mask, x1, y1, x2, y2, color });
+        }
+
+        // Flood fill starting at (x, y) - same coordinate space as
+        // DrawFilledRectOntoMask above.
+        public static void DrawFillOntoMask(Room room, RoomAreaMaskType mask, int x, int y, int color)
+        {
+            object nativeProxy = GetNativeProxyInstance();
+            MethodInfo method = nativeProxy.GetType().GetMethod("DrawFillOntoMask", BindingFlags.Public | BindingFlags.Instance);
+            if (method == null)
+                throw new InvalidOperationException("NativeProxy has no public method 'DrawFillOntoMask(Room, RoomAreaMaskType, int, int, int)'.");
+
+            method.Invoke(nativeProxy, new object[] { room, mask, x, y, color });
+        }
+
+        public static void DrawLineOntoMask(Room room, RoomAreaMaskType mask, int x1, int y1, int x2, int y2, int color)
+        {
+            object nativeProxy = GetNativeProxyInstance();
+            MethodInfo method = nativeProxy.GetType().GetMethod("DrawLineOntoMask", BindingFlags.Public | BindingFlags.Instance);
+            if (method == null)
+                throw new InvalidOperationException("NativeProxy has no public method 'DrawLineOntoMask(Room, RoomAreaMaskType, int, int, int, int, int)'.");
+
+            method.Invoke(nativeProxy, new object[] { room, mask, x1, y1, x2, y2, color });
+        }
+
+        // Dumps a full area mask (hotspots/walk-behinds/walkable areas/regions)
+        // to a Bitmap, same idea as ExportRoomBackground - lets a client verify
+        // what got painted without the Editor UI.
+        public static Bitmap ExportAreaMask(Room room, RoomAreaMaskType mask)
+        {
+            object nativeProxy = GetNativeProxyInstance();
+            MethodInfo method = nativeProxy.GetType().GetMethod("ExportAreaMask", BindingFlags.Public | BindingFlags.Instance);
+            if (method == null)
+                throw new InvalidOperationException("NativeProxy has no public method 'ExportAreaMask(Room, RoomAreaMaskType)'.");
+
+            return (Bitmap)method.Invoke(nativeProxy, new object[] { room, mask });
+        }
+
         // Looks, among the fields and properties (public or not) of the given
         // object, for the first one whose type is named as requested (without
         // namespace or with the full AGS.Editor.X namespace).
