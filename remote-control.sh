@@ -18,18 +18,23 @@
 #
 # Configuration (required, set as environment variables - there are no
 # built-in defaults, since they are specific to your machine):
-#   AGS_SSH_HOST          ssh destination for the Windows machine, e.g. user@host.local
+#   AGS_SSH_HOST           ssh destination for the Windows machine, e.g. user@host.local
 #   AGS_SSHFS_ROOT         local mount point of that machine's C: drive, e.g. /mnt/windows
 #   AGS_EDITOR_DIR_WIN     AGS Editor install folder, Windows path, e.g. 'C:\Program Files (x86)\Adventure Game Studio 3.6.2'
 #   AGS_DEFAULT_GAME_AGF_WIN   default Game.agf to open, Windows path
-#   AGS_WIN_USER           Windows user account that owns the scheduled task and AppData paths
+#   AGS_APPDATA_USER       Windows account whose AppData holds AgsRestApi's config/instance files
+#   AGS_DESKTOP_USER       Windows account logged into the interactive desktop session
+#                          (the "/ru" target for the scheduled task that opens the Editor -
+#                          often the same as AGS_APPDATA_USER, but not necessarily: it can be
+#                          a different account than the one whose profile the game lives under)
 set -euo pipefail
 
 : "${AGS_SSH_HOST:?set AGS_SSH_HOST, e.g. user@host.local}"
 : "${AGS_SSHFS_ROOT:?set AGS_SSHFS_ROOT to the local mount point of the Windows C: drive}"
 : "${AGS_EDITOR_DIR_WIN:?set AGS_EDITOR_DIR_WIN to the AGS Editor install folder (Windows path)}"
 : "${AGS_DEFAULT_GAME_AGF_WIN:?set AGS_DEFAULT_GAME_AGF_WIN to the Game.agf to open by default (Windows path)}"
-: "${AGS_WIN_USER:?set AGS_WIN_USER to the Windows account name}"
+: "${AGS_APPDATA_USER:?set AGS_APPDATA_USER to the Windows account whose AppData holds the AgsRestApi files}"
+: "${AGS_DESKTOP_USER:?set AGS_DESKTOP_USER to the Windows account logged into the interactive desktop}"
 
 SSH_HOST="$AGS_SSH_HOST"
 SSHFS_ROOT="$AGS_SSHFS_ROOT"
@@ -37,11 +42,11 @@ EDITOR_DIR_WIN="$AGS_EDITOR_DIR_WIN"
 EDITOR_DIR_MNT="$SSHFS_ROOT/${EDITOR_DIR_WIN//\\//}"
 EDITOR_EXE_WIN="$EDITOR_DIR_WIN\\AGSEditor.exe"
 DEFAULT_GAME_AGF_WIN="$AGS_DEFAULT_GAME_AGF_WIN"
-INSTANCES_MNT="$SSHFS_ROOT/C:/Users/$AGS_WIN_USER/AppData/Local/Temp/AgsRestApi/instances"
+INSTANCES_MNT="$SSHFS_ROOT/C:/Users/$AGS_APPDATA_USER/AppData/Local/Temp/AgsRestApi/instances"
 
 ssh_cmd() { ssh "$SSH_HOST" "$@"; }
 
-CONFIG_MNT="$SSHFS_ROOT/C:/Users/$AGS_WIN_USER/AppData/Roaming/AgsRestApi/config.json"
+CONFIG_MNT="$SSHFS_ROOT/C:/Users/$AGS_APPDATA_USER/AppData/Roaming/AgsRestApi/config.json"
 
 # The bridge is closed as long as no keys exist, so this script needs one to
 # talk to it (ping to discover instances, save_game before closing). Takes
@@ -176,7 +181,7 @@ open_one() {
     local agf_win="$1" task="AgsRestApiOpen"
     local tr_arg
     tr_arg=$(printf '\\"%s\\" \\"%s\\"' "$EDITOR_EXE_WIN" "$agf_win")
-    ssh_cmd "schtasks /create /tn $task /tr \"$tr_arg\" /sc once /st 23:59 /ru $AGS_WIN_USER /it /f" >/dev/null
+    ssh_cmd "schtasks /create /tn $task /tr \"$tr_arg\" /sc once /st 23:59 /ru $AGS_DESKTOP_USER /it /f" >/dev/null
     ssh_cmd "schtasks /run /tn $task" >/dev/null
     ssh_cmd "schtasks /delete /tn $task /f" >/dev/null 2>&1 || true
 }
