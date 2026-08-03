@@ -1,5 +1,5 @@
 bin/
 obj/
-# DLL de terceros (parte de la instalación de AGS, no del código de este plugin).
-# Copiarla desde tu propia instalación de AGS antes de compilar, ver README.md.
+# Third-party DLL (part of the AGS install, not this plugin's code).
+# Copy it from your own AGS install before building, see README.md.
 lib/*.dll
