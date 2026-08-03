@@ -518,6 +518,15 @@ namespace AgsRestApi
                         { "visible", o.Visible },
                         { "pxPos", GetCustomProperty(o.Properties, "PxPos") },
                         { "pyPos", GetCustomProperty(o.Properties, "PyPos") },
+                        // Read-only for now, and sent as the raw string the
+                        // project stores: this is the game's own boolean
+                        // property (Rellax.CL_ApplyFixScales reads it to decide
+                        // which layers get scaled), and how AGS serialises a
+                        // Boolean custom property ("True"/"False" vs "1"/"0")
+                        // was not verified against a real one - so it is not
+                        // parsed here, nor accepted in EditRoomObject, to avoid
+                        // writing back a format the Editor would not recognise.
+                        { "fixScale", GetCustomProperty(o.Properties, "FixScale") },
                         // AGS's real draw order is decided by this, not by the
                         // order of this list: BaselineOverridden==false uses StartY
                         // as the baseline. WATCH OUT: EffectiveBaseline is a
