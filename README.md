@@ -109,6 +109,11 @@ All endpoints live under `/api/`. The HTTP status is the primary signal
 `500` internal error) and the body is the resource itself, or
 `{"error": "..."}` on failure.
 
+**`GET /api/doc`** (or plain `GET /api`) returns this same reference as JSON —
+methods, paths, body parameters and the known limitations below — from a
+single source (`Documentation.cs`) instead of this table. Prefer it over
+reading this file if you are calling the API from a script or an agent.
+
 | Resource | Endpoints |
 |---|---|
 | Status | `GET /api/ping` |

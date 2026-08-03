@@ -81,10 +81,13 @@ namespace AgsRestApi
 
         private RestResponse Route(string method, string[] seg, Dictionary<string, object> body)
         {
-            if (seg.Length < 2) return Error(404, "Route not found. See GET /api for the index.");
+            // GET /api itself: the index promised by every "Route not found"
+            // error, and by the RejectUnauthorized hint in RestApiServer.
+            if (seg.Length < 2) return RouteDoc(method);
 
             switch (seg[1].ToLowerInvariant())
             {
+                case "doc": return RouteDoc(method);
                 case "ping": return RouteSimple(method, "GET", "ping", null);
                 case "rooms": return RouteRooms(method, seg, body);
                 case "characters": return RouteCharacters(method, seg, body);
@@ -421,6 +424,17 @@ namespace AgsRestApi
                 case "call": return Ok(_handler.Dispatch("generic_call", body));
                 default: return Error(404, "Unknown generic operation: " + seg[2]);
             }
+        }
+
+        // ---------------------------------------------------------------
+        // /api and /api/doc - machine-readable endpoint reference. See
+        // ApiDocumentation for why this is static data, not reflection.
+        // ---------------------------------------------------------------
+
+        private RestResponse RouteDoc(string method)
+        {
+            if (method != "GET") return MethodNotAllowed(method, "GET");
+            return Ok(ApiDocumentation.Build());
         }
 
         // ---------------------------------------------------------------

@@ -349,7 +349,8 @@ namespace AgsRestApi
                 _json.Serialize(new Dictionary<string, object>
                 {
                     { "ok", false },
-                    { "error", string.IsNullOrEmpty(reason) ? "Missing or invalid access key." : reason }
+                    { "error", string.IsNullOrEmpty(reason) ? "Missing or invalid access key." : reason },
+                    { "docs", "Once authenticated, GET /api/doc has the full endpoint reference." }
                 }));
             context.Response.StatusCode = 401;
             context.Response.ContentType = "application/json";

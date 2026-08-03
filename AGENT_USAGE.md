@@ -79,6 +79,12 @@ creado, 400 args inválidos, 404 no existe, 405 verbo no permitido, 409 ya
 existe, 500 error interno) y el body trae el recurso directo, o
 `{"error": "..."}` si algo falló.
 
+**`GET /api/doc`** (con clave) devuelve esta misma referencia en JSON —
+métodos, paths, args de cada body y las limitaciones conocidas (§5, §4) — sin
+tener que leer este archivo ni el código C#. La tabla y las notas de abajo
+siguen sirviendo como contexto operativo (gotchas de puerto, nombres de
+campos), pero para "qué endpoints/args existen" preferir el endpoint.
+
 ```bash
 curl -sS http://localhost:48765/api/rooms
 curl -sS -X PUT http://localhost:48765/api/rooms/7/objects/1 -d '{"x":-200}'
