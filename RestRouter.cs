@@ -92,6 +92,7 @@ namespace AgsRestApi
                 case "scripts": return RouteScripts(method, seg, body);
                 case "views": return RouteViews(method, seg, body);
                 case "project": return RouteProject(method, seg, body);
+                case "property-schema": return RoutePropertySchema(method, seg, body);
                 case "generic": return RouteGeneric(method, seg, body);
                 default:
                     return Error(404, "Unknown resource: /" + seg[1]);
@@ -383,6 +384,24 @@ namespace AgsRestApi
                 return Ok(_handler.Dispatch("save_game", null));
             }
             return Error(404, "Route not found.");
+        }
+
+        // ---------------------------------------------------------------
+        // /api/property-schema - the DEFINITIONS of the custom properties
+        // (game-wide), not the per-object values. Those travel with their owner
+        // (e.g. PUT /api/rooms/{n}/objects/{id} with {"properties": {...}}).
+        //
+        // The GET also reports the valid types, which is the only trustworthy
+        // way to know how AGS names them and how it serialises a Boolean's
+        // default value.
+        // ---------------------------------------------------------------
+
+        private RestResponse RoutePropertySchema(string method, string[] seg, Dictionary<string, object> body)
+        {
+            if (seg.Length != 2) return Error(404, "Route not found. Expected: /api/property-schema");
+            if (method == "GET") return Ok(_handler.Dispatch("list_property_schema", null));
+            if (method == "POST") return Created(_handler.Dispatch("create_property_schema_item", body));
+            return MethodNotAllowed(method, "GET, POST");
         }
 
         // ---------------------------------------------------------------

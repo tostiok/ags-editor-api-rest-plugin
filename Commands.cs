@@ -77,6 +77,8 @@ namespace AgsRestApi
                 case "edit_room_object": return EditRoomObject(args);
                 case "export_room_assets": return ExportRoomAssets(args);
                 case "create_room": return CreateRoom(args);
+                case "list_property_schema": return ListPropertySchema();
+                case "create_property_schema_item": return CreatePropertySchemaItem(args);
                 case "save_game": return SaveGame();
                 default:
                     throw new BadRequestException("Unknown action: " + action);
@@ -518,14 +520,12 @@ namespace AgsRestApi
                         { "visible", o.Visible },
                         { "pxPos", GetCustomProperty(o.Properties, "PxPos") },
                         { "pyPos", GetCustomProperty(o.Properties, "PyPos") },
-                        // Read-only for now, and sent as the raw string the
-                        // project stores: this is the game's own boolean
-                        // property (Rellax.CL_ApplyFixScales reads it to decide
-                        // which layers get scaled), and how AGS serialises a
-                        // Boolean custom property ("True"/"False" vs "1"/"0")
-                        // was not verified against a real one - so it is not
-                        // parsed here, nor accepted in EditRoomObject, to avoid
-                        // writing back a format the Editor would not recognise.
+                        // The game's own boolean property: Rellax.CL_ApplyFixScales
+                        // reads it to decide which layers get scaled. Sent as the
+                        // raw string the project stores ("0"/"1" for a Boolean,
+                        // per the Editor) and left unparsed, same as pxPos/pyPos.
+                        // To write it, use the generic "properties" argument of
+                        // edit_room_object, which normalises the value.
                         { "fixScale", GetCustomProperty(o.Properties, "FixScale") },
                         // AGS's real draw order is decided by this, not by the
                         // order of this list: BaselineOverridden==false uses StartY
@@ -541,6 +541,116 @@ namespace AgsRestApi
             };
         }
 
+        // ---------------------------------------------------------------
+        // Custom property schema (the definitions, not the per-object values)
+        //
+        // Worth having as a first-class resource because a custom property is
+        // how the game stores anything AGS itself has no field for - the game
+        // uses PxPos/PyPos for parallax and FixScale to mark which layers get
+        // scaled. Without this, creating one meant clicking through Edit Schema
+        // in the Editor, so no external tool could set up what it needs.
+        // ---------------------------------------------------------------
+
+        private object ListPropertySchema()
+        {
+            CustomPropertySchema schema = GetPropertySchema();
+            return new Dictionary<string, object>
+            {
+                // Taken from the enum instead of hardcoded, so this endpoint
+                // also answers "what types can I create?" - the AGS manual says
+                // Boolean/Number/Text, but the enum is what actually validates.
+                { "validTypes", Enum.GetNames(typeof(CustomPropertyType)) },
+                { "properties", schema.PropertyDefinitions.Select(d => new Dictionary<string, object>
+                    {
+                        { "name", d.Name },
+                        { "description", d.Description },
+                        { "type", d.Type.ToString() },
+                        // The raw string as the project stores it. For a Boolean
+                        // this is the only reliable way to learn whether AGS
+                        // writes "True"/"False" or "1"/"0".
+                        { "defaultValue", d.DefaultValue },
+                        { "appliesToCharacters", d.AppliesToCharacters },
+                        { "appliesToObjects", d.AppliesToObjects },
+                        { "appliesToHotspots", d.AppliesToHotspots },
+                        { "appliesToRooms", d.AppliesToRooms },
+                        { "appliesToInvItems", d.AppliesToInvItems }
+                    }).ToList() }
+            };
+        }
+
+        private object CreatePropertySchemaItem(Dictionary<string, object> args)
+        {
+            string name = RequireString(args, "name");
+            CustomPropertySchema schema = GetPropertySchema();
+
+            // Names are matched case-insensitively on purpose: two properties
+            // differing only in case would be indistinguishable in the Editor's
+            // schema list and a nightmare to tell apart from script.
+            if (schema.PropertyDefinitions.Any(d => string.Equals(d.Name, name, StringComparison.OrdinalIgnoreCase)))
+                throw new ConflictException("A custom property named '" + name + "' already exists.");
+
+            var item = new CustomPropertySchemaItem();
+            item.Name = name;
+            item.Description = GetString(args, "description", name);
+            item.Type = ParsePropertyType(GetString(args, "type", "Number"));
+            // Same normalisation as the per-object values (Boolean = "0"/"1"),
+            // and the same implicit default the Editor uses when the field is
+            // left alone: "0" for Boolean/Number, empty for Text.
+            item.DefaultValue = args.ContainsKey("defaultValue")
+                ? CustomPropertyValueToString(args["defaultValue"])
+                : (item.Type == CustomPropertyType.Text ? "" : "0");
+            item.AppliesToCharacters = GetBool(args, "appliesToCharacters", false);
+            item.AppliesToObjects = GetBool(args, "appliesToObjects", false);
+            item.AppliesToHotspots = GetBool(args, "appliesToHotspots", false);
+            item.AppliesToRooms = GetBool(args, "appliesToRooms", false);
+            item.AppliesToInvItems = GetBool(args, "appliesToInvItems", false);
+
+            // A property that applies to nothing cannot be set anywhere, so it
+            // is a silent no-op rather than a useful default.
+            if (!item.AppliesToCharacters && !item.AppliesToObjects && !item.AppliesToHotspots &&
+                !item.AppliesToRooms && !item.AppliesToInvItems)
+                throw new BadRequestException(
+                    "The property does not apply to anything. Set at least one of: " +
+                    "appliesToCharacters, appliesToObjects, appliesToHotspots, appliesToRooms, appliesToInvItems.");
+
+            schema.PropertyDefinitions.Add(item);
+            MarkModified();
+
+            return new Dictionary<string, object>
+            {
+                { "name", item.Name },
+                { "type", item.Type.ToString() },
+                { "defaultValue", item.DefaultValue }
+            };
+        }
+
+        // PropertySchema lives on the concrete Game class, not on the IGame
+        // interface the plugin API hands out - hence the cast. It is checked so
+        // a future version that stops using AGS.Types.Game fails with a clear
+        // message instead of a NullReferenceException.
+        private CustomPropertySchema GetPropertySchema()
+        {
+            Game game = _editor.CurrentGame as Game;
+            if (game == null)
+                throw new InvalidOperationException(
+                    "CurrentGame is not an AGS.Types.Game, so the property schema cannot be reached " +
+                    "(AGS version change?).");
+            return game.PropertySchema;
+        }
+
+        private static CustomPropertyType ParsePropertyType(string value)
+        {
+            try
+            {
+                return (CustomPropertyType)Enum.Parse(typeof(CustomPropertyType), value, true);
+            }
+            catch (ArgumentException)
+            {
+                throw new BadRequestException("Unknown property type '" + value + "'. Valid: " +
+                    string.Join(", ", Enum.GetNames(typeof(CustomPropertyType))));
+            }
+        }
+
         // Returns the value of a custom property as a string, or null if the
         // object does not have it defined (the CustomProperties indexer throws
         // KeyNotFoundException when asked for a nonexistent key).
@@ -552,6 +662,17 @@ namespace AgsRestApi
 
         // Creates or updates a custom property (same reason as GetCustomProperty:
         // the indexer has no setter and throws if the key does not exist yet).
+        // A custom property value is always a string in the project file, but
+        // not any string: AGS stores a Boolean as "0"/"1" (the Editor's schema
+        // editor rejects anything else, "default value must be 0 or 1"), so a
+        // JSON true cannot go through Convert.ToString, which would write
+        // "True" - a value the Editor does not recognise.
+        private static string CustomPropertyValueToString(object value)
+        {
+            if (value is bool) return (bool)value ? "1" : "0";
+            return Convert.ToString(value);
+        }
+
         private static void SetCustomProperty(CustomProperties properties, string name, string value)
         {
             if (properties.PropertyValues.ContainsKey(name))
@@ -612,6 +733,13 @@ namespace AgsRestApi
             if (args.ContainsKey("visible")) obj.Visible = GetBool(args, "visible", obj.Visible);
             if (args.ContainsKey("pxPos")) SetCustomProperty(obj.Properties, "PxPos", GetInt(args, "pxPos", 0).ToString());
             if (args.ContainsKey("pyPos")) SetCustomProperty(obj.Properties, "PyPos", GetInt(args, "pyPos", 0).ToString());
+            // Any other custom property, by name: {"properties": {"FixScale": true}}.
+            // pxPos/pyPos above stay as they are so existing clients keep
+            // working, but new properties do not need a line here anymore.
+            Dictionary<string, object> extraProperties = GetDictionary(args, "properties");
+            if (extraProperties != null)
+                foreach (var kv in extraProperties)
+                    SetCustomProperty(obj.Properties, kv.Key, CustomPropertyValueToString(kv.Value));
             // BaselineOverridden is an independent flag in this version (not
             // derived from Baseline>0 like in the GitHub code of another
             // version) - if an explicit baseline is sent, it is because it is
@@ -1071,6 +1199,19 @@ namespace AgsRestApi
             if (enumerable == null || value is string)
                 throw new BadRequestException("Argument '" + key + "' must be a list.");
             return enumerable.Cast<object>().ToList();
+        }
+
+        // Same reasoning as RequireList: a JSON object comes back as a
+        // Dictionary<string, object> from JavaScriptSerializer, but the check is
+        // made on the interface so nothing depends on the concrete type.
+        private static Dictionary<string, object> GetDictionary(Dictionary<string, object> args, string key)
+        {
+            object value;
+            if (!args.TryGetValue(key, out value) || value == null) return null;
+            var dict = value as Dictionary<string, object>;
+            if (dict == null)
+                throw new BadRequestException("Argument '" + key + "' must be an object.");
+            return dict;
         }
     }
 }
