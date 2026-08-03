@@ -525,10 +525,10 @@ namespace AgsRestApi
                         { "visible", o.Visible },
                         { "pxPos", GetCustomProperty(o.Properties, "PxPos") },
                         { "pyPos", GetCustomProperty(o.Properties, "PyPos") },
-                        // The game's own boolean property: Rellax.CL_ApplyFixScales
-                        // reads it to decide which layers get scaled. Sent as the
-                        // raw string the project stores ("0"/"1" for a Boolean,
-                        // per the Editor) and left unparsed, same as pxPos/pyPos.
+                        // A custom boolean property some parallax setups read to
+                        // decide which layers get scaled. Sent as the raw string
+                        // the project stores ("0"/"1" for a Boolean, per the
+                        // Editor) and left unparsed, same as pxPos/pyPos.
                         // To write it, use the generic "properties" argument of
                         // edit_room_object, which normalises the value.
                         { "fixScale", GetCustomProperty(o.Properties, "FixScale") },
@@ -723,9 +723,9 @@ namespace AgsRestApi
             return new Dictionary<string, object> { { "regionId", regionId } };
         }
 
-        // "pxPos"/"pyPos" are the custom properties used by the rellax module
-        // (see docs/parallax-tuner-brief.md) - they are stored as strings just
-        // like the rest of the AGS custom properties.
+        // "pxPos"/"pyPos" are custom properties some parallax-scrolling setups
+        // use - they are stored as strings just like the rest of the AGS
+        // custom properties.
         private object EditRoomObject(Dictionary<string, object> args)
         {
             ILoadedRoom room = RequireCurrentRoom(args);
@@ -1081,12 +1081,12 @@ namespace AgsRestApi
         // "name" is a public property/field or method (reflection,
         // case-insensitive), resolved starting from CurrentGame. A
         // "selector" is a numeric index ("3") or a "key=value" lookup
-        // over a collection (e.g. "id=12", "scriptName=cTosti").
+        // over a collection (e.g. "id=12", "scriptName=cHero").
         // Method/selector args accept numbers, true/false, null, quoted
         // "strings", or bare words (taken as string). Examples:
         //
         //   generic_get  {"path": "Views.FindViewByID(12,true).Loops[3].RunNextLoop"}
-        //   generic_set  {"path": "Characters[scriptName=cTosti].DiagonalLoops", "value": true}
+        //   generic_set  {"path": "Characters[scriptName=cHero].DiagonalLoops", "value": true}
         //   generic_call {"path": "Views.FindViewByID(12,true)", "method": "AddNewLoop"}
         //
         // For safety, generic_call only invokes methods declared in

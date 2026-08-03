@@ -1,39 +1,53 @@
 #!/usr/bin/env bash
-# Controla el proceso del Editor de AGS en la Windows (cerrar/instalar DLL/reabrir)
-# desde Linux via SSH. Necesario porque Windows bloquea el DLL del plugin
-# (de Editor o de motor) mientras AGSEditor.exe sigue corriendo - hay que
-# cerrarlo desde AFUERA del propio bridge, ya que el bridge vive dentro de
-# ese mismo proceso y no puede reabrirse a si mismo.
+# Controls the AGS Editor process on Windows (close/install DLL/reopen) from
+# Linux over SSH. Needed because Windows locks the plugin DLL (Editor or
+# engine plugin) while AGSEditor.exe is still running - it has to be closed
+# from OUTSIDE the bridge itself, since the bridge lives inside that same
+# process and cannot reopen itself.
 #
-# Soporta varias instancias del Editor abiertas a la vez (cada una con su
-# propio proyecto): antes de cerrar, toma una foto de que proyecto tiene
-# cargado cada una (via el registro de AgsRestApi/instances) y al reabrir
-# restaura cada uno con su proyecto original.
+# Supports several Editor instances open at once (each with its own
+# project): before closing, it snapshots which project each one has loaded
+# (via the AgsRestApi/instances registry) and restores each one with its
+# original project on reopen.
 #
-# Uso:
+# Usage:
 #   ./remote-control.sh status
 #   ./remote-control.sh close [--force]
-#   ./remote-control.sh open [ruta-a-Game.agf]   # default: tosti-aventura
-#   ./remote-control.sh install <dll-local> [--force]
+#   ./remote-control.sh open [path-to-Game.agf]   # default: $DEFAULT_GAME_AGF_WIN
+#   ./remote-control.sh install <local-dll> [--force]
+#
+# Configuration (required, set as environment variables - there are no
+# built-in defaults, since they are specific to your machine):
+#   AGS_SSH_HOST          ssh destination for the Windows machine, e.g. user@host.local
+#   AGS_SSHFS_ROOT         local mount point of that machine's C: drive, e.g. /mnt/windows
+#   AGS_EDITOR_DIR_WIN     AGS Editor install folder, Windows path, e.g. 'C:\Program Files (x86)\Adventure Game Studio 3.6.2'
+#   AGS_DEFAULT_GAME_AGF_WIN   default Game.agf to open, Windows path
+#   AGS_WIN_USER           Windows user account that owns the scheduled task and AppData paths
 set -euo pipefail
 
-SSH_HOST="tostiok@desktop-ck034iu.local"
-SSHFS_ROOT="/home/kodear/mnt/tosti-adventure"
-EDITOR_DIR_WIN='C:\Program Files (x86)\Adventure Game Studio 3.6.2'
-EDITOR_DIR_MNT="$SSHFS_ROOT/C:/Program Files (x86)/Adventure Game Studio 3.6.2"
+: "${AGS_SSH_HOST:?set AGS_SSH_HOST, e.g. user@host.local}"
+: "${AGS_SSHFS_ROOT:?set AGS_SSHFS_ROOT to the local mount point of the Windows C: drive}"
+: "${AGS_EDITOR_DIR_WIN:?set AGS_EDITOR_DIR_WIN to the AGS Editor install folder (Windows path)}"
+: "${AGS_DEFAULT_GAME_AGF_WIN:?set AGS_DEFAULT_GAME_AGF_WIN to the Game.agf to open by default (Windows path)}"
+: "${AGS_WIN_USER:?set AGS_WIN_USER to the Windows account name}"
+
+SSH_HOST="$AGS_SSH_HOST"
+SSHFS_ROOT="$AGS_SSHFS_ROOT"
+EDITOR_DIR_WIN="$AGS_EDITOR_DIR_WIN"
+EDITOR_DIR_MNT="$SSHFS_ROOT/${EDITOR_DIR_WIN//\\//}"
 EDITOR_EXE_WIN="$EDITOR_DIR_WIN\\AGSEditor.exe"
-DEFAULT_GAME_AGF_WIN='C:\Users\lisan\OneDrive\Documentos\Adventure Game Studio\tosti-aventura\Game.agf'
-INSTANCES_MNT="$SSHFS_ROOT/C:/Users/lisan/AppData/Local/Temp/AgsRestApi/instances"
+DEFAULT_GAME_AGF_WIN="$AGS_DEFAULT_GAME_AGF_WIN"
+INSTANCES_MNT="$SSHFS_ROOT/C:/Users/$AGS_WIN_USER/AppData/Local/Temp/AgsRestApi/instances"
 
 ssh_cmd() { ssh "$SSH_HOST" "$@"; }
 
-CONFIG_MNT="$SSHFS_ROOT/C:/Users/lisan/AppData/Roaming/AgsRestApi/config.json"
+CONFIG_MNT="$SSHFS_ROOT/C:/Users/$AGS_WIN_USER/AppData/Roaming/AgsRestApi/config.json"
 
-# El bridge esta cerrado mientras no haya claves creadas, asi que este script
-# necesita una para poder hablarle (ping para descubrir instancias, save_game
-# antes de cerrar). Toma la primera del config - alcanza cualquiera, porque
-# ping es lectura; para save_game hace falta una con permiso write, y si la
-# primera no lo tiene se prefiere una que si.
+# The bridge is closed as long as no keys exist, so this script needs one to
+# talk to it (ping to discover instances, save_game before closing). Takes
+# the first key from the config - any key works, since ping is read-only;
+# save_game needs a write key, and prefers one that has it if the first
+# does not.
 bridge_token() {
     [ -f "$CONFIG_MNT" ] || return 0
     python3 - "$CONFIG_MNT" <<'PY' 2>/dev/null || true
@@ -44,7 +58,7 @@ except Exception:
     sys.exit(0)
 if not keys:
     sys.exit(0)
-# Preferir una clave con permiso de escritura (save_game la necesita).
+# Prefer a key with write permission (save_game needs it).
 for k in keys:
     if k.get("scope") == "write":
         print(k.get("token", "")); sys.exit(0)
@@ -52,8 +66,8 @@ print(keys[0].get("token", ""))
 PY
 }
 
-# cmd.exe no agrupa con comillas simples (las pasa literales) - el body JSON
-# hay que mandarlo entre comillas dobles con las internas escapadas (\").
+# cmd.exe does not group with single quotes (it passes them through literally)
+# - the JSON body has to go in double quotes with the inner ones escaped (\").
 bridge_post() {
     local port="$1" action="$2"
     local body="{\\\"action\\\":\\\"$action\\\"}"
@@ -70,9 +84,9 @@ running_pids() {
 
 is_running() { [ -n "$(running_pids)" ]; }
 
-# Llena los arrays globales PORTS/PIDS/PROJECTS con cada instancia registrada
-# en AgsRestApi/instances cuyo bridge responda ping ahora mismo (un archivo
-# puede quedar huerfano si esa instancia crasheo sin cerrar limpio).
+# Fills the global arrays PORTS/PIDS/PROJECTS with every instance registered
+# under AgsRestApi/instances whose bridge answers ping right now (a file can
+# be left orphaned if that instance crashed without closing cleanly).
 snapshot_instances() {
     PORTS=(); PIDS=(); PROJECTS=()
     local f port pid project
@@ -82,10 +96,10 @@ snapshot_instances() {
         pid=$(grep -o '"pid":[0-9]*' "$f" | grep -o '[0-9]*')
         project=$(grep -o '"project":"[^"]*"' "$f" | sed 's/^[^:]*:"\(.*\)"$/\1/; s/\\\\/\\/g')
         [ -n "$port" ] || continue
-        # Cualquier respuesta (incluido un 401 por bridge cerrado sin claves)
-        # prueba que la instancia esta viva; si el puerto esta muerto, curl no
-        # devuelve nada. Antes se exigia '"ok":true', lo que hacia que un
-        # bridge cerrado se viera como instancia inexistente y no se reabriera.
+        # Any response (including a 401 from a bridge with no keys) proves
+        # the instance is alive; if the port is dead, curl returns nothing.
+        # This used to require '"ok":true', which made a closed bridge look
+        # like a nonexistent instance and it never got reopened.
         [ -n "$(bridge_post "$port" ping 2>/dev/null)" ] || continue
         PORTS+=("$port"); PIDS+=("$pid"); PROJECTS+=("$project")
     done
@@ -95,98 +109,98 @@ cmd_status() {
     local pids
     pids="$(running_pids)"
     if [ -z "$pids" ]; then
-        echo "Editor: cerrado"
+        echo "Editor: closed"
         return 0
     fi
-    echo "Editor: corriendo (PIDs: $(echo "$pids" | tr '\n' ' '))"
+    echo "Editor: running (PIDs: $(echo "$pids" | tr '\n' ' '))"
     snapshot_instances
     if [ ${#PORTS[@]} -eq 0 ]; then
-        echo "Bridge: ninguna instancia responde"
+        echo "Bridge: no instance responding"
         return 0
     fi
     local i
     for i in "${!PORTS[@]}"; do
-        echo "  - puerto ${PORTS[$i]} (PID ${PIDS[$i]}): ${PROJECTS[$i]}"
+        echo "  - port ${PORTS[$i]} (PID ${PIDS[$i]}): ${PROJECTS[$i]}"
     done
 }
 
 cmd_close() {
     local force="${1:-}"
     if ! is_running; then
-        echo "Editor ya estaba cerrado."
+        echo "Editor was already closed."
         PORTS=(); PIDS=(); PROJECTS=()
         return 0
     fi
     snapshot_instances
     if [ ${#PORTS[@]} -eq 0 ]; then
-        echo "AVISO: hay AGSEditor.exe corriendo pero ningún bridge responde (¿crasheado?)." >&2
+        echo "WARNING: AGSEditor.exe is running but no bridge is responding (crashed?)." >&2
         if [ "$force" != "--force" ]; then
-            echo "No se puede confirmar que no haya cambios sin guardar. Pasá --force para cerrar igual." >&2
+            echo "Cannot confirm there are no unsaved changes. Pass --force to close anyway." >&2
             return 1
         fi
     fi
     local i result
     for i in "${!PORTS[@]}"; do
-        echo "Guardando: ${PROJECTS[$i]} (puerto ${PORTS[$i]})"
+        echo "Saving: ${PROJECTS[$i]} (port ${PORTS[$i]})"
         result=$(bridge_post "${PORTS[$i]}" save_game)
         if ! echo "$result" | grep -q '"ok":true'; then
             if [ "$force" != "--force" ]; then
-                echo "ERROR: save_game falló en puerto ${PORTS[$i]}: $result" >&2
+                echo "ERROR: save_game failed on port ${PORTS[$i]}: $result" >&2
                 return 1
             fi
-            echo "AVISO: save_game falló ($result), cerrando igual por --force." >&2
+            echo "WARNING: save_game failed ($result), closing anyway because of --force." >&2
         fi
     done
-    echo "Cerrando todas las instancias del Editor..."
+    echo "Closing every Editor instance..."
     ssh_cmd 'taskkill /IM AGSEditor.exe' >/dev/null 2>&1 || true
     for _ in $(seq 1 10); do
-        is_running || { echo "Cerrado."; return 0; }
+        is_running || { echo "Closed."; return 0; }
         sleep 1
     done
-    echo "Sigue vivo, forzando cierre (/F)..."
+    echo "Still alive, forcing shutdown (/F)..."
     ssh_cmd 'taskkill /F /IM AGSEditor.exe' >/dev/null 2>&1 || true
     for _ in $(seq 1 10); do
-        is_running || { echo "Cerrado."; return 0; }
+        is_running || { echo "Closed."; return 0; }
         sleep 1
     done
-    echo "ERROR: no se pudo cerrar el Editor." >&2
+    echo "ERROR: could not close the Editor." >&2
     return 1
 }
 
-# Abre una sola instancia con el .agf dado. sshd corre como servicio (sin
-# escritorio interactivo): "start" no puede lanzar una GUI desde ahi. Se usa
-# una tarea programada de un solo uso con /it ("run only if user is logged on
-# interactively") para que el proceso arranque en la sesion de escritorio
-# real del usuario, y se borra apenas se dispara.
+# Opens a single instance with the given .agf. sshd runs as a service (no
+# interactive desktop): "start" cannot launch a GUI from there. A one-shot
+# scheduled task with /it ("run only if user is logged on interactively") is
+# used so the process starts in the user's real desktop session, and it is
+# deleted right after it fires.
 open_one() {
     local agf_win="$1" task="AgsRestApiOpen"
     local tr_arg
     tr_arg=$(printf '\\"%s\\" \\"%s\\"' "$EDITOR_EXE_WIN" "$agf_win")
-    ssh_cmd "schtasks /create /tn $task /tr \"$tr_arg\" /sc once /st 23:59 /ru tostiok /it /f" >/dev/null
+    ssh_cmd "schtasks /create /tn $task /tr \"$tr_arg\" /sc once /st 23:59 /ru $AGS_WIN_USER /it /f" >/dev/null
     ssh_cmd "schtasks /run /tn $task" >/dev/null
     ssh_cmd "schtasks /delete /tn $task /f" >/dev/null 2>&1 || true
 }
 
 cmd_open() {
     local agf_win="${1:-$DEFAULT_GAME_AGF_WIN}"
-    echo "Abriendo: $agf_win"
+    echo "Opening: $agf_win"
     local before after
     before="$(running_pids | wc -l)"
     open_one "$agf_win"
     for _ in $(seq 1 20); do
         after="$(running_pids | wc -l)"
-        [ "$after" -gt "$before" ] && { echo "Abierto."; return 0; }
+        [ "$after" -gt "$before" ] && { echo "Opened."; return 0; }
         sleep 1
     done
-    echo "ERROR: no arrancó a tiempo." >&2
+    echo "ERROR: did not start in time." >&2
     return 1
 }
 
-# Reabre cada proyecto de la última foto tomada por snapshot_instances
-# (PROJECTS[], seteado por cmd_close antes de cerrar).
+# Reopens each project from the last snapshot taken by snapshot_instances
+# (PROJECTS[], set by cmd_close before closing).
 reopen_snapshot() {
     if [ ${#PROJECTS[@]} -eq 0 ]; then
-        echo "Nada que reabrir (no había ninguna instancia con bridge vivo antes de cerrar)."
+        echo "Nothing to reopen (no instance had a live bridge before closing)."
         return 0
     fi
     local p
@@ -197,26 +211,26 @@ reopen_snapshot() {
 
 cmd_install() {
     local dll="$1" force="${2:-}"
-    [ -f "$dll" ] || { echo "ERROR: no existe $dll" >&2; return 1; }
+    [ -f "$dll" ] || { echo "ERROR: $dll does not exist" >&2; return 1; }
     cmd_close "$force"
     local expected=${#PROJECTS[@]}
-    echo "Copiando $(basename "$dll")..."
+    echo "Copying $(basename "$dll")..."
     cp "$dll" "$EDITOR_DIR_MNT/"
     if [ "$expected" -eq 0 ]; then
-        echo "No había ninguna instancia corriendo antes de cerrar - no se reabre nada, abrí a mano si hace falta."
+        echo "No instance was running before closing - nothing to reopen, open one by hand if needed."
         return 0
     fi
     reopen_snapshot
-    echo "Esperando que los $expected bridge(s) levanten..."
+    echo "Waiting for the $expected bridge(s) to come up..."
     for _ in $(seq 1 20); do
         snapshot_instances
         [ ${#PORTS[@]} -ge "$expected" ] && break
         sleep 1
     done
     if [ ${#PORTS[@]} -lt "$expected" ]; then
-        echo "AVISO: esperaba $expected bridge(s) activos, respondieron ${#PORTS[@]}." >&2
+        echo "WARNING: expected $expected active bridge(s), got ${#PORTS[@]}." >&2
     else
-        echo "Bridges activos: ${PORTS[*]}"
+        echo "Active bridges: ${PORTS[*]}"
     fi
 }
 
@@ -224,6 +238,6 @@ case "${1:-}" in
     status)  cmd_status ;;
     close)   cmd_close "${2:-}" ;;
     open)    cmd_open "${2:-}" ;;
-    install) cmd_install "${2:?falta la ruta del DLL}" "${3:-}" ;;
-    *) echo "Uso: $0 {status|close [--force]|open [agf]|install <dll> [--force]}" >&2; exit 1 ;;
+    install) cmd_install "${2:?missing DLL path}" "${3:-}" ;;
+    *) echo "Usage: $0 {status|close [--force]|open [agf]|install <dll> [--force]}" >&2; exit 1 ;;
 esac
