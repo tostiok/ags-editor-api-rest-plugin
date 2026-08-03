@@ -43,9 +43,9 @@ So the assembly name must keep the `ags.plugin.` prefix.
 
 ## Access keys
 
-**The API is closed until you create a key.** With no keys configured it
-answers `401` to everything. This is deliberate: there is no "enabled" flag to
-forget, and no window where the port is open by accident.
+**A key is required by default, and the API is closed until you create one.**
+With the requirement on and no keys configured it answers `401` to everything,
+so there is no window where the port is open by accident.
 
 In the Editor, open the **REST API** node in the project tree:
 
@@ -53,9 +53,17 @@ In the Editor, open the **REST API** node in the project tree:
 - **read** — `GET` requests only. Anything else returns `403`.
 - **write** — read and modify the project.
 - Deleting every key closes the API again.
+- **Require an access key to connect** — ticked by default. Untick it (it asks
+  for confirmation) and the API answers **without any key, with write
+  permission**; existing keys are then ignored. Only worth it on a machine
+  where you trust every local process; the state label turns red as a reminder.
 
-Keys live in `%APPDATA%\AgsRestApi\config.json`, outside the game folder, so
-they never end up committed next to `Game.agf`.
+Keys and the requirement live in `%APPDATA%\AgsRestApi\config.json`, outside the
+game folder, so they never end up committed next to `Game.agf`. The flag is
+stored as `requireKey` and defaults to `true` when the file does not have it —
+including files written by the older version, which used a `requireToken` flag
+that defaulted to *off*; that old name is ignored so an upgrade never reopens a
+bridge on its own.
 
 Send the key as a header:
 

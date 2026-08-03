@@ -36,23 +36,28 @@ namespace AgsRestApi
     // same Windows machine (unlike InstanceRegistry, which is per port).
     //
     // Current format:
-    //   { "keys": [ {id, name, token, scope, createdAt} ] }
+    //   { "requireKey": true, "keys": [ {id, name, token, scope, createdAt} ] }
     // The old single-key format ({ "token": "...", "requireToken": ... }) is
     // migrated automatically on load - see Load().
     //
-    // The bridge is CLOSED while there are no keys: with no key created it
-    // answers nothing (401). There used to be a "requireToken" flag that left
-    // everything open by default, and it was easy to generate a key and then
-    // forget to turn it on, staying exposed without any warning. That flag no
-    // longer exists: the only way to open the bridge is to create a key, and
-    // the only way to close it is to delete them all. That works because keys
-    // are created from the Editor panel (WinForms, in-process), not over HTTP
-    // - there is no circular bootstrap.
+    // With requireKey on (the DEFAULT, and what an absent flag means) the
+    // bridge is CLOSED while there are no keys: with no key created it answers
+    // nothing (401), and the only way to open it is to create a key from the
+    // Editor panel (WinForms, in-process, not over HTTP - no circular
+    // bootstrap). Turning requireKey off opens the bridge to anyone who can
+    // reach the port, with write permission; it is a deliberate opt-out for a
+    // machine where the loopback port is trusted on its own.
+    //
+    // The flag is stored under a NEW name ("requireKey", not the old
+    // "requireToken"): configs from the version that had requireToken defaulted
+    // it to false, and reading that key would silently reopen a bridge whose
+    // owner never asked for it.
     internal class TokenStore
     {
         private readonly string _filePath;
         private readonly object _lock = new object();
         private readonly List<ApiKey> _keys = new List<ApiKey>();
+        private bool _requireKey = true;
 
         public TokenStore()
         {
@@ -68,6 +73,23 @@ namespace AgsRestApi
         public bool HasKeys
         {
             get { lock (_lock) { return _keys.Count > 0; } }
+        }
+
+        // On (default): every request needs a valid key. Off: the bridge
+        // answers anyone with full permissions, keys and all, and the keys that
+        // may already exist are simply not checked.
+        public bool RequireKey
+        {
+            get { lock (_lock) { return _requireKey; } }
+            set
+            {
+                lock (_lock)
+                {
+                    if (_requireKey == value) return;
+                    _requireKey = value;
+                    Save();
+                }
+            }
         }
 
         // A copy: the caller (the Editor panel) should not be able to mutate
@@ -162,9 +184,13 @@ namespace AgsRestApi
                 string json = File.ReadAllText(_filePath);
                 var data = (Dictionary<string, object>)new JavaScriptSerializer().DeserializeObject(json);
 
-                // "requireToken" from old configs is ignored on purpose: the
-                // bridge is now closed when there are no keys and open (with
-                // a key) when there are, with no in-between flag to forget.
+                // "requireToken" from old configs is ignored on purpose (see
+                // the class comment): only an explicit "requireKey": false
+                // opens the bridge, anything else - missing, garbage, another
+                // type - leaves the requirement on.
+                object requireObj;
+                if (data.TryGetValue("requireKey", out requireObj))
+                    _requireKey = !(requireObj is bool) || (bool)requireObj;
 
                 object keysObj;
                 if (data.TryGetValue("keys", out keysObj))
@@ -226,6 +252,7 @@ namespace AgsRestApi
         {
             var data = new Dictionary<string, object>
             {
+                { "requireKey", _requireKey },
                 { "keys", _keys.Select(k => new Dictionary<string, object>
                     {
                         { "id", k.Id },

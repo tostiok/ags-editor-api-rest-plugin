@@ -47,11 +47,11 @@ reserva del kernel) sin que haya nadie atendiendo, y el archivo de instancia
 queda con el PID viejo. Comparar el `pid` del `.json` contra
 `tasklist | findstr AGSEditor` antes de dar por muerto el bridge.
 
-## 0.1 Claves de acceso (si están activadas)
+## 0.1 Claves de acceso
 
-El panel **REST API** en el árbol del proyecto del Editor permite crear
-varias claves, cada una con permiso `read` o `write`, y activar *"Requerir
-clave para conectarse"*. Si está activado, todo request necesita la clave:
+El panel **REST API** en el árbol del proyecto del Editor permite crear varias
+claves, cada una con permiso `read` o `write`. Por default la clave **es
+obligatoria**, así que todo request la necesita:
 
 ```bash
 curl -sS -H "Authorization: Bearer <clave>" http://localhost:48765/api/rooms
@@ -62,8 +62,12 @@ curl -sS -H "Authorization: Bearer <clave>" http://localhost:48765/api/rooms
   la clave es válida, falta permiso).
 - `write` → todo.
 - Sin clave o con clave inválida → **401**.
-- Si *"Requerir clave"* está desactivado, no hace falta nada (comportamiento
-  histórico).
+- Sin ninguna clave creada la API está **cerrada**: responde 401 a todo, con un
+  mensaje que dice que hay que crear una desde el panel.
+- Si en el panel se destilda *"Require an access key to connect"*, la API
+  responde **sin clave y con permiso de escritura** (las claves existentes ni se
+  miran). Un 401 con un `Authorization` correcto y un 200 sin ningún header son
+  las dos señales de en qué modo está.
 
 `fine` (permisos por recurso) está reservado pero **no implementado**: una clave
 con ese scope en el config se trata como `read`.

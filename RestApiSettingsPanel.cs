@@ -17,7 +17,9 @@ namespace AgsRestApi
         private ListView _keysList;
         private TextBox _newKeyNameBox;
         private ComboBox _newKeyScopeBox;
+        private CheckBox _requireKeyBox;
         private Label _stateLabel;
+        private bool _updatingRequireKey;
 
         public RestApiSettingsPanel(TokenStore tokenStore, Func<int> getPort)
         {
@@ -46,16 +48,24 @@ namespace AgsRestApi
                 Location = new Point(16, 50)
             };
 
+            _requireKeyBox = new CheckBox
+            {
+                Text = "Require an access key to connect",
+                AutoSize = true,
+                Location = new Point(16, 74)
+            };
+            _requireKeyBox.CheckedChanged += (s, e) => RequireKeyChanged();
+
             Label keysLabel = new Label
             {
                 Text = "Access keys",
                 AutoSize = true,
-                Location = new Point(16, 86)
+                Location = new Point(16, 112)
             };
 
             _keysList = new ListView
             {
-                Location = new Point(16, 106),
+                Location = new Point(16, 132),
                 Size = new Size(560, 160),
                 // Fully qualified: AGS.Types also defines View (the game's
                 // animation views), same as it happens with Font.
@@ -72,7 +82,7 @@ namespace AgsRestApi
             Button copyButton = new Button
             {
                 Text = "Copy key",
-                Location = new Point(16, 276),
+                Location = new Point(16, 302),
                 AutoSize = true
             };
             copyButton.Click += (s, e) => CopySelectedKey();
@@ -80,7 +90,7 @@ namespace AgsRestApi
             Button deleteButton = new Button
             {
                 Text = "Delete",
-                Location = new Point(126, 276),
+                Location = new Point(126, 302),
                 AutoSize = true
             };
             deleteButton.Click += (s, e) => DeleteSelectedKey();
@@ -89,18 +99,18 @@ namespace AgsRestApi
             {
                 Text = "New key",
                 AutoSize = true,
-                Location = new Point(16, 320)
+                Location = new Point(16, 346)
             };
 
             _newKeyNameBox = new TextBox
             {
-                Location = new Point(16, 340),
+                Location = new Point(16, 366),
                 Width = 200
             };
 
             _newKeyScopeBox = new ComboBox
             {
-                Location = new Point(226, 340),
+                Location = new Point(226, 366),
                 Width = 120,
                 DropDownStyle = ComboBoxStyle.DropDownList
             };
@@ -114,7 +124,7 @@ namespace AgsRestApi
             Button createButton = new Button
             {
                 Text = "Generate",
-                Location = new Point(356, 338),
+                Location = new Point(356, 364),
                 AutoSize = true
             };
             createButton.Click += (s, e) => CreateKey();
@@ -122,24 +132,29 @@ namespace AgsRestApi
             _stateLabel = new Label
             {
                 AutoSize = true,
-                Location = new Point(16, 384)
+                Location = new Point(16, 410)
             };
 
             Label hint = new Label
             {
                 Text =
-                    "The API is CLOSED while there are no keys: it answers nothing.\n" +
-                    "Creating a key opens it; deleting them all closes it again.\n" +
+                    "With the key required (the default), the API is CLOSED while there are\n" +
+                    "no keys: it answers nothing. Creating a key opens it; deleting them all\n" +
+                    "closes it again.\n" +
+                    "\n" +
+                    "Unticking the requirement opens the API to anyone who reaches the port,\n" +
+                    "with write permission and no key at all.\n" +
                     "\n" +
                     "read  = read-only (GET requests; list_*/get_*/ping on the legacy protocol).\n" +
                     "write = read and modify the project.",
                 AutoSize = true,
                 ForeColor = Color.DimGray,
-                Location = new Point(16, 416)
+                Location = new Point(16, 442)
             };
 
             Controls.Add(title);
             Controls.Add(_portLabel);
+            Controls.Add(_requireKeyBox);
             Controls.Add(keysLabel);
             Controls.Add(_keysList);
             Controls.Add(copyButton);
@@ -150,6 +165,34 @@ namespace AgsRestApi
             Controls.Add(createButton);
             Controls.Add(_stateLabel);
             Controls.Add(hint);
+        }
+
+        // Turning the requirement off leaves the bridge wide open, so it asks
+        // first. Refusing puts the tick back, which fires CheckedChanged again -
+        // hence the guard, also used by RefreshFromStore when it loads the
+        // stored value into the checkbox.
+        private void RequireKeyChanged()
+        {
+            if (_updatingRequireKey) return;
+
+            if (!_requireKeyBox.Checked)
+            {
+                DialogResult result = MessageBox.Show(
+                    "Without a required key, ANY program that can reach port " + _getPort() +
+                    " will be able to read and modify the project, with no key.\n\n" +
+                    "Leave the API open?",
+                    "REST API", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+                if (result != DialogResult.Yes)
+                {
+                    _updatingRequireKey = true;
+                    _requireKeyBox.Checked = true;
+                    _updatingRequireKey = false;
+                    return;
+                }
+            }
+
+            _tokenStore.RequireKey = _requireKeyBox.Checked;
+            RefreshFromStore();
         }
 
         private void CreateKey()
@@ -217,10 +260,23 @@ namespace AgsRestApi
         private void RefreshFromStore()
         {
             _portLabel.Text = "Active port: " + _getPort();
-            _stateLabel.Text = _tokenStore.HasKeys
-                ? "Status: OPEN - answers any request with a valid key."
-                : "Status: CLOSED - no keys, every request is rejected.";
-            _stateLabel.ForeColor = _tokenStore.HasKeys ? Color.DarkGreen : Color.DimGray;
+
+            _updatingRequireKey = true;
+            _requireKeyBox.Checked = _tokenStore.RequireKey;
+            _updatingRequireKey = false;
+
+            if (!_tokenStore.RequireKey)
+            {
+                _stateLabel.Text = "Status: OPEN WITHOUT A KEY - anyone reaching the port can write.";
+                _stateLabel.ForeColor = Color.Firebrick;
+            }
+            else
+            {
+                _stateLabel.Text = _tokenStore.HasKeys
+                    ? "Status: OPEN - answers any request with a valid key."
+                    : "Status: CLOSED - no keys, every request is rejected.";
+                _stateLabel.ForeColor = _tokenStore.HasKeys ? Color.DarkGreen : Color.DimGray;
+            }
 
             _keysList.Items.Clear();
             foreach (ApiKey key in _tokenStore.Keys)

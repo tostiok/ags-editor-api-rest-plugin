@@ -290,30 +290,29 @@ namespace AgsRestApi
             WriteResponse(context, 200, contentType, bytes);
         }
 
-        // With no token configured ("Require token" off, the default), nothing
-        // is demanded - the same behaviour as always. With the requirement
-        // active, it accepts the token via header ("Authorization: Bearer X",
-        // for the JSON protocol) or via query string ("?token=X", so the tuner
-        // page can be opened by pasting the URL in the browser; its JS resends
-        // that same token as a header in its own fetch calls).
         // Result of authenticating a request. Key null with Allowed=true means
-        // "no token needed" (RequireToken off): in that case everything is
-        // allowed, just like before the keys existed.
+        // the key requirement is off: in that case everything is allowed, so
+        // CanWrite is a field of its own instead of being derived from the key.
         private class AuthResult
         {
             public bool Allowed;
+            public bool CanWrite;
             public ApiKey Key;
             public string Reason;
-
-            public bool CanWrite { get { return Key != null && Key.CanWrite; } }
         }
 
-        // With no keys created the bridge answers nothing: it is the only way
-        // to keep it from being left open by accident. It is unlocked by
-        // creating a key from the Editor's REST API panel (not over HTTP,
-        // so there is no circular bootstrap).
+        // With the key requirement on (the default) and no keys created, the
+        // bridge answers nothing: it is the only way to keep it from being left
+        // open by accident. It is unlocked by creating a key from the Editor's
+        // REST API panel (not over HTTP, so there is no circular bootstrap), or
+        // by turning the requirement off there.
         private AuthResult Authenticate(HttpListenerContext context)
         {
+            // Requirement off: full permissions, and any key that happens to be
+            // configured is not even looked at.
+            if (!_tokenStore.RequireKey)
+                return new AuthResult { Allowed = true, CanWrite = true };
+
             if (!_tokenStore.HasKeys)
                 return new AuthResult
                 {
@@ -333,7 +332,12 @@ namespace AgsRestApi
                 candidate = context.Request.QueryString["token"];
 
             ApiKey key = _tokenStore.Match(candidate);
-            return new AuthResult { Allowed = key != null, Key = key };
+            return new AuthResult
+            {
+                Allowed = key != null,
+                CanWrite = key != null && key.CanWrite,
+                Key = key
+            };
         }
 
         // reason makes it possible to tell "there is no key created at all, the
